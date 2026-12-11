@@ -1,0 +1,6 @@
+id: "custom.xpost"
+title: "X Post Reader"
+description: "Read and browse public X (Twitter) posts, threads, replies, timelines, trending topics and search, without login or an API key, via the free FxEmbed public mirror."
+include_in_prompt: false
+require_auth: false
+aliases: ["xpost", "x-post-reader", "Twitter reader"]

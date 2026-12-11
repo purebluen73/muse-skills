@@ -1,0 +1,9 @@
+# Machine-specific / generated output — never commit.
+__pycache__/
+*.pyc
+venv/
+.venv/
+*.egg-info/
+.DS_Store
+# Local state files written by the skills at runtime.
+.xkit_state.json

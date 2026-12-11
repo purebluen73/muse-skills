@@ -1,0 +1,5 @@
+name: "homeline"
+title: "Build volunteer residential exits on your own VPS"
+description: "Build a volunteer residential (home broadband) exit on the user's own VPS from VPN Gate volunteer nodes: one ingress, one port, one multi-country subscription, with Docker sticky primary plus Mihomo hot-standby and post-connect geo verification."
+category: "Work and knowledge"
+include_in_prompt: true

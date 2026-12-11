@@ -1,0 +1,5 @@
+name: "cloud-exit"
+title: "Deploy a VLESS exit node on a free cloud platform"
+description: "Deploy a lightweight VLESS+WS+TLS exit node on a free, no-card cloud sandbox or container platform, with platform evaluation, credential automation, keep-alive, end-to-end acceptance, and subscription plus QR delivery."
+category: "Work and knowledge"
+include_in_prompt: true

@@ -1,0 +1,5 @@
+name: "nodriver"
+title: "Drive a real browser without WebDriver"
+description: "Drive a real Chromium browser from Python without WebDriver or Selenium, using nodriver for async browser automation and scraping on sites with Cloudflare, captcha and other anti-bot checks."
+category: "Work and knowledge"
+include_in_prompt: true

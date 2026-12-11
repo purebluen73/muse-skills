@@ -1,0 +1,5 @@
+name: "gembridge"
+title: "Let web AI work on local code, with Paseo handover"
+description: "Let a cloud web AI read and run local code through GemBridge on the Mac mini, with OAuth 2.1, three security profiles, snapshots, token saving and multi-device federation, plus a file-level serial handover between Paseo agents and web clients."
+category: "Work and knowledge"
+include_in_prompt: true
