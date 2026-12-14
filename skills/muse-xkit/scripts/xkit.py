@@ -76,7 +76,10 @@ Environment variables (all optional):
   XKIT_STARTPAGE_TOR  Tor SOCKS address for the Startpage leg
                       (default: XKIT_TOR_PROXY or 127.0.0.1:9050)
   XKIT_EXA            0 disables the Exa search leg
-  XKIT_EXA_API_KEY    Exa API key (lifts the anonymous rate limit)
+  XKIT_EXA_API_KEY    Exa API key (lifts the anonymous rate limit).
+                      On Muse, if unset, the custom.exa connector's
+                      dynamic-credential surrogate is used instead, so
+                      the real key never enters this process.
   XKIT_TAVILY         0 disables the Tavily keyless search leg
   XKIT_TAVILY_API_KEY Tavily API key (optional; keyless mode is the
                       default and needs no key)
@@ -1172,12 +1175,56 @@ def search_searxng(query, count):
 
 EXA_MCP_URL = os.environ.get("XKIT_EXA_MCP_URL", "https://mcp.exa.ai/mcp")
 _EXA_STATUS_RE = re.compile(r"^/([A-Za-z0-9_]{1,15})/status/(\d{5,25})(?:[/?#]|$)")
+_EXA_CREDENTIAL = None
+
+
+def _exa_credential():
+    """Return (header_name, value, is_surrogate) for Exa MCP auth.
+
+    A real key from XKIT_EXA_API_KEY wins (x-api-key header). Otherwise,
+    on Muse, use a dynamic-credential surrogate: custom.exa-mcp (OAuth,
+    Authorization: Bearer) first, then custom.exa (API key, x-api-key).
+    Egress substitutes the real credential only on approved requests to
+    mcp.exa.ai, so this process, its logs and its environment never hold
+    the secret. Any failure falls back to anonymous.
+    """
+    global _EXA_CREDENTIAL
+    if _EXA_CREDENTIAL is not None:
+        return _EXA_CREDENTIAL
+    env_key = os.environ.get("XKIT_EXA_API_KEY", "")
+    if env_key:
+        _EXA_CREDENTIAL = ("x-api-key", env_key, False)
+        return _EXA_CREDENTIAL
+    _EXA_CREDENTIAL = ("", "", False)
+    if urllib.parse.urlparse(EXA_MCP_URL).hostname != "mcp.exa.ai":
+        return _EXA_CREDENTIAL
+    try:
+        sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+        from dynamic_credentials import dynamic_credential_entry
+    except Exception:
+        return _EXA_CREDENTIAL
+    for name, header, prefix in (
+            ("custom.exa-mcp", "Authorization", "Bearer "),
+            ("custom.exa", "x-api-key", "")):
+        try:
+            entry = dynamic_credential_entry(name)
+            surrogate = str(entry.get("surrogate", "")).strip()
+            if surrogate.startswith("hsurr:"):
+                _EXA_CREDENTIAL = (header, prefix + surrogate, True)
+                break
+        except Exception:
+            continue
+    return _EXA_CREDENTIAL
 
 
 def _exa_post(payload, session=None, timeout=30):
     """One MCP JSON-RPC POST via curl. Returns (http_code, session_id, body)."""
+    auth_header, api_key, is_surrogate = _exa_credential()
     attempts = [(None, timeout)]
-    if TOR_PROXY:
+    # A surrogate is only substituted on Muse's approved egress; sending
+    # it over Tor would reach Exa unsubstituted and fail auth, so the Tor
+    # retry is for anonymous / real-key requests only.
+    if TOR_PROXY and not is_surrogate:
         attempts.append((TOR_PROXY, timeout + 15))
     for proxy, tmo in attempts:
         cmd = ["curl", "-s", "-i", "-m", str(tmo), "--proto", "=https",
@@ -1187,9 +1234,8 @@ def _exa_post(payload, session=None, timeout=30):
                "-A", "xkit-exa/1.0"]
         if session:
             cmd += ["-H", f"Mcp-Session-Id: {session}"]
-        api_key = os.environ.get("XKIT_EXA_API_KEY", "")
         if api_key:
-            cmd += ["-H", f"x-api-key: {api_key}"]
+            cmd += ["-H", f"{auth_header}: {api_key}"]
         cmd += ["-d", json.dumps(payload)]
         if proxy:
             cmd += ["--socks5-hostname", proxy]

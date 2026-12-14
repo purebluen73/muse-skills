@@ -14,6 +14,7 @@ A collection of Muse skills (and the connectors some of them need), so another M
 | `skills/cloud-exit` | VLESS+WS+TLS exit node on a free, no-card cloud sandbox | Upstream repo (see the skill) |
 | `skills/gembridge` | Local MCP server + async task gateway so a cloud web AI can read and run local code | Upstream repo (see the skill) |
 | `skills/nodriver` | Python async browser automation (undetected-chromedriver successor, direct CDP) | Upstream repo (see the skill) |
+| `skills/home-egress` | Verify residential exit IPs (purity, drift ledger), audit OpenVPN configs, manage URnetwork hosted proxies and VPN Gate deployment modes | Nothing extra — CLI is inside the skill (`scripts/egress.py`, Python stdlib only); URnetwork features need your own URnetwork account. Upstream: 0xkaka/home-egress-skill (MIT, LICENSE included) |
 
 ## Connectors
 
@@ -24,9 +25,21 @@ A collection of Muse skills (and the connectors some of them need), so another M
 
 ## Mini versions (`mini/`)
 
-The same X skills adapted for a Mac mini running Paseo agents. Install to `~/.agents/skills/<name>/SKILL.md` on the mini, with the CLIs in `~/x-tools/`. See `mini/使用说明.md` (Chinese) for install steps and verification commands.
+The same skills adapted for a Mac mini running Paseo agents (or any local agent that reads `~/.agents/skills/`). Install to `~/.agents/skills/<name>/SKILL.md` on the mini (copy the whole folder for `home-egress-mini`, which carries its CLI), with the X CLIs in `~/x-tools/`. See `mini/使用说明.md` (Chinese) for install steps and verification commands.
 
-Note: the mini versions assume the ego browser is logged in to your X account. Make sure your own account is logged in before using that route.
+| Mini version | Skill |
+|---|---|
+| `mini/x-post-reader-mini` | x-post-reader |
+| `mini/muse-tan-mini` | x_post_fetch (functional equivalent) |
+| `mini/muse-xkit-mini` | muse-xkit |
+| `mini/xread-mini` | xread |
+| `mini/homeline-mini` | homeline |
+| `mini/cloud-exit-mini` | cloud-exit |
+| `mini/gembridge-mini` | gembridge |
+| `mini/nodriver-mini` | nodriver |
+| `mini/home-egress-mini` | home-egress (whole skill folder, CLI included) |
+
+Note: the X mini versions assume the ego browser is logged in to your X account. Make sure your own account is logged in before using that route.
 
 ## What is NOT in this repo
 

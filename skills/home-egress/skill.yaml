@@ -1,0 +1,5 @@
+name: "home-egress"
+title: "Verify home broadband exits and manage URnetwork"
+description: "Verify residential exit IPs with evidence, track cross-session drift, audit OpenVPN configs, and export private URnetwork / VPN Gate routes."
+category: "Work and knowledge"
+include_in_prompt: true
