@@ -41,6 +41,31 @@ The same skills adapted for a Mac mini running Paseo agents (or any local agent 
 
 Note: the X mini versions assume the ego browser is logged in to your X account. Make sure your own account is logged in before using that route.
 
+## Accounts: what needs registration
+
+This is the original author's actual registration status, so you can see which skills run on a registered account and which run without one.
+
+Registered and in use:
+
+- **URnetwork** (ur.io), free account — the URnetwork exits in `home-egress` run on this; the free plan has 1 hosted-proxy slot.
+- **Exa** (exa.ai), free account — connected via OAuth, which lifts the anonymous rate limit on the Exa search leg of `muse-xkit`.
+- **GitHub** account — this repository.
+- **tunnelbroker.net** (Hurricane Electric) account — one IPv6 tunnel in use; unrelated to the skills in this repo, listed for reference only.
+
+Works without registering anything:
+
+- All X skills (`muse-xkit`, `xread`, `x-post-reader`, `x_post_fetch`) — no login, no cookies. Without an Exa account the Exa search leg is anonymously rate-limited; the other search legs work normally.
+- `homeline` — your own VPS plus VPN Gate volunteer nodes, no account anywhere; the author runs four residential-exit lines this way.
+- `home-egress` local features — `check-ip`, `ledger`, `ovpn-audit`, `vpngate decide` need no account.
+- `nodriver` and `gembridge` — local tools, no registration.
+
+Not registered, not deployed:
+
+- **Unikraft Cloud** and **E2B** — `cloud-exit` is a skill document only; the author never registered or deployed on either platform. These platforms may not accept muse.ai email addresses for registration; that is unverified.
+- **Grok** and **Weir** — the optional `muse-xkit` channels stay off by rule; never registered or enabled.
+
+Whether to register URnetwork or Exa accounts is up to whoever installs this. Red lines either way: X access stays read-only with no login and no cookie export; do not enable the Grok/Weir channels; do not enable the `.mcp.json` in `home-egress`.
+
 ## What is NOT in this repo
 
 - `paseo_agent_dispatch` — tied to one person's Mac mini / Tailscale / Paseo setup; not portable.
