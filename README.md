@@ -15,6 +15,7 @@ A collection of Muse skills (and the connectors some of them need), so another M
 | `skills/gembridge` | Local MCP server + async task gateway so a cloud web AI can read and run local code | Upstream repo (see the skill) |
 | `skills/nodriver` | Python async browser automation (undetected-chromedriver successor, direct CDP) | Upstream repo (see the skill) |
 | `skills/home-egress` | Verify residential exit IPs (purity, drift ledger), audit OpenVPN configs, manage URnetwork hosted proxies and VPN Gate deployment modes | Nothing extra — CLI is inside the skill (`scripts/egress.py`, Python stdlib only); URnetwork features need your own URnetwork account. Upstream: 0xkaka/home-egress-skill (MIT, LICENSE included) |
+| `skills/no-vps` | Volunteer home-broadband exit with no VPS and no subscription: decode a VPN Gate volunteer's OpenVPN profile from the official list, import it into the phone/computer OpenVPN client, connect directly, measure the exit, swap backups on mismatch | Nothing extra — no account, no server; upstream repo (see the skill). Upstream author states the no-VPS path is untested end to end |
 
 ## Connectors
 
@@ -38,6 +39,7 @@ The same skills adapted for a Mac mini running Paseo agents (or any local agent 
 | `mini/gembridge-mini` | gembridge |
 | `mini/nodriver-mini` | nodriver |
 | `mini/home-egress-mini` | home-egress (whole skill folder, CLI included) |
+| `mini/no-vps-mini` | no-vps |
 
 Note: the X mini versions assume the ego browser is logged in to your X account. Make sure your own account is logged in before using that route.
 
@@ -56,6 +58,7 @@ Works without registering anything:
 
 - All X skills (`muse-xkit`, `xread`, `x-post-reader`, `x_post_fetch`) — no login, no cookies. Without an Exa account the Exa search leg is anonymously rate-limited; the other search legs work normally.
 - `homeline` — your own VPS plus VPN Gate volunteer nodes, no account anywhere; the author runs four residential-exit lines this way.
+- `no-vps` — VPN Gate volunteer OpenVPN profiles imported straight into the device's OpenVPN client; no VPS, no account. Note the author's field-tested corrections inside the skill: a URnetwork export QR does not work directly in a phone proxy client, and a cloud computer cannot serve as the homeline ingress.
 - `home-egress` local features — `check-ip`, `ledger`, `ovpn-audit`, `vpngate decide` need no account.
 - `nodriver` and `gembridge` — local tools, no registration.
 

@@ -1,0 +1,5 @@
+name: "no-vps"
+title: "Volunteer home broadband exit with no VPS"
+description: "Use a volunteer residential (home broadband) exit with no VPS and no subscription: pick a VPN Gate volunteer from the official list, decode its Base64 OpenVPN profile into an .ovpn file, import it into the phone/computer OpenVPN client, connect directly, measure the real exit, and swap to a backup on mismatch."
+category: "Work and knowledge"
+include_in_prompt: true
