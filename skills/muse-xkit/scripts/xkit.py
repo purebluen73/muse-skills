@@ -84,26 +84,38 @@ Environment variables (all optional):
   XKIT_TAVILY_API_KEY Tavily API key (optional; keyless mode is the
                       default and needs no key)
   XKIT_YOU            0 disables the You.com keyless search leg
+  XKIT_PRIVATE        1 restricts search to SearXNG/DDG/Startpage(Tor)
+                      +Exa (skips Nitter/Tavily/You/FxEmbed/stats)
+  XKIT_SEARCH_BUDGET  merged-search budget seconds (default 50)
+  XKIT_PREFLIGHT      0 disables Tor/SearXNG revival before search/status
+  XKIT_CACHE          0 disables the 5-minute search cache + stale fallback
+  XKIT_HARDENING      0 disables circuit breaker + cache
+  XKIT_VXTWITTER_URL  VxTwitter base override (read fallback / drills)
   XKIT_TRENDS24_DISABLE 1 makes the trends24 source raise (test hook
                       for exercising the getdaytrends fallback)
 """
 import argparse
+import fcntl
 import hashlib
 import html as _html
+import ipaddress
 import json
 import os
 import re
+import shutil
+import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ET
 
-FX2 = "https://api.fxtwitter.com/2"
-FX1 = "https://api.fxtwitter.com"
+FX2 = os.environ.get("XKIT_FX2_URL", "https://api.fxtwitter.com/2").rstrip("/")
+FX1 = os.environ.get("XKIT_FX1_URL", "https://api.fxtwitter.com").rstrip("/")
 RSSHUB = os.environ.get("XKIT_RSSHUB_URL", "").rstrip("/")
 SEARXNG_URL = os.environ.get("XKIT_SEARXNG_URL", "").rstrip("/")
 TOR_PROXY = os.environ.get("XKIT_TOR_PROXY", "")
@@ -139,6 +151,634 @@ TWEET_URL_RE = re.compile(r"(?:x|twitter)\.com/([A-Za-z0-9_]{1,20})/status/(\d{1
 
 MAX_BODY = 5_000_000  # hard cap on any HTTP response body (bytes)
 _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+
+
+
+# ---------------- hardening layer (2026-12-15 external-review) ----------------
+# Incremental, env-switchable: Tor fake-live handshake gate, preflight
+# service revival, per-leg circuit breaker, search budget + short cache
+# with stale fallback, VxTwitter read source, private mode, health
+# ledger, SSRF/input/helper-command guards. XKIT_HARDENING=0 disables
+# breaker+cache; XKIT_PREFLIGHT=0 / XKIT_CACHE=0 / XKIT_TOR_GATE=0 /
+# XKIT_LEDGER=0 disable individual pieces; XKIT_PRIVATE=1 restricts
+# search to SearXNG/DDG/Startpage(Tor)+Exa.
+
+def _private_mode():
+    return os.environ.get("XKIT_PRIVATE", "0") == "1"
+
+
+def _hardening_enabled():
+    return os.environ.get("XKIT_HARDENING", "1") != "0"
+
+
+def _search_budget():
+    try:
+        return max(5.0, min(180.0, float(os.environ.get("XKIT_SEARCH_BUDGET", "50"))))
+    except Exception:
+        return 50.0
+
+
+def _data_dir():
+    d = os.environ.get("XKIT_DATA_DIR") or ""
+    if not d:
+        ws = os.path.expanduser("~/workspace")
+        d = (os.path.join(ws, "xkit-services", "run")
+             if os.path.isdir(ws) else os.path.expanduser("~/.xkit"))
+    try:
+        os.makedirs(d, exist_ok=True)
+        os.chmod(d, 0o700)
+    except Exception:
+        pass
+    return d
+
+
+def _atomic_write_json(path, obj):
+    d = os.path.dirname(path) or "."
+    os.makedirs(d, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=d, prefix=".xkit-", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(obj, f, ensure_ascii=False)
+            f.flush()
+            os.fsync(f.fileno())
+        os.chmod(tmp, 0o600)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _load_json_file(path, default):
+    """Load JSON; a corrupt file is quarantined and default returned."""
+    try:
+        with open(path, encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, type(default)) else default
+    except FileNotFoundError:
+        return default
+    except Exception:
+        try:
+            os.replace(path, f"{path}.corrupt-{int(time.time())}")
+        except OSError:
+            pass
+        return default
+
+
+# ---- SSRF / helper-command / input guards ----
+
+_PRIVATE_SUFFIXES = (".local", ".internal", ".lan", ".home", ".corp",
+                     ".intranet", ".onion")
+
+
+def _url_ssrf_ok(url, allow_loopback=False):
+    """Reject private/reserved URL targets (loopback only when the
+    caller is a self-configured local service). Hostname checks are
+    literal/suffix based; DNS rebinding is a documented residual."""
+    try:
+        p = urllib.parse.urlparse(str(url or ""))
+    except Exception:
+        return False
+    host = (p.hostname or "").lower().rstrip(".")
+    if not host or p.username or p.password:
+        return False
+    is_loop = host in ("localhost",) or host.endswith(".localhost")
+    try:
+        ip = ipaddress.ip_address(host)
+        is_loop = ip.is_loopback
+        if ip.is_private or ip.is_link_local or ip.is_reserved or ip.is_multicast:
+            if not (is_loop and allow_loopback):
+                return False
+    except ValueError:
+        if host.endswith(_PRIVATE_SUFFIXES):
+            return False
+        if "." not in host and not is_loop:
+            return False
+    if p.scheme == "https":
+        return True
+    if p.scheme == "http" and is_loop and allow_loopback:
+        return True
+    return False
+
+
+def _guard_url(url, allow_loopback=False):
+    if not _url_ssrf_ok(url, allow_loopback=allow_loopback):
+        raise ValueError(f"URL rejected by SSRF policy: {str(url)[:80]}")
+    return url
+
+
+_CURL_BIN = None
+
+
+def _curl_bin():
+    global _CURL_BIN
+    if _CURL_BIN:
+        return _CURL_BIN
+    found = shutil.which("curl") or "/usr/bin/curl"
+    real = os.path.realpath(found)
+    _CURL_BIN = real if os.path.isabs(real) and os.path.isfile(real) else "curl"
+    return _CURL_BIN
+
+
+def _valid_helper_cmd(path, require_exec=True):
+    """Helper commands must be absolute, real files, not symlinks."""
+    p = str(path or "")
+    if not p or not os.path.isabs(p) or os.path.islink(p):
+        return False
+    if not os.path.isfile(p):
+        return False
+    return os.access(p, os.X_OK) if require_exec else True
+
+
+def _clamp_inputs(args):
+    """Clamp count/pages/query sizes at the command entry (in place)."""
+    cmd = getattr(args, "cmd", "")
+    if hasattr(args, "count"):
+        hi = 200 if cmd == "comments" else 100 if cmd == "scrape" else 50
+        try:
+            args.count = max(1, min(hi, int(args.count)))
+        except Exception:
+            args.count = 10
+    if hasattr(args, "pages"):
+        try:
+            args.pages = max(1, min(20, int(args.pages)))
+        except Exception:
+            args.pages = 5
+    if hasattr(args, "query") and isinstance(args.query, str):
+        args.query = args.query.strip()[:200]
+    if hasattr(args, "keywords"):
+        args.keywords = [str(k).strip()[:100] for k in args.keywords][:20]
+    if hasattr(args, "url") and isinstance(args.url, str):
+        args.url = args.url.strip()[:500]
+    return args
+
+
+def _curl_header_config(headers):
+    """curl -K stdin config carrying headers, so secrets (auth headers)
+    never appear in the process argv."""
+    lines = []
+    for h in headers:
+        esc = str(h).replace("\\", "\\\\").replace('"', '\\"')
+        lines.append(f'header = "{esc}"')
+    return ("\n".join(lines) + "\n").encode() if lines else b""
+
+
+# ---- Tor fake-live handshake gate ----
+
+_TOR_GATE_CACHE = {}
+_TOR_GATE_LOCK = threading.Lock()
+
+
+def _parse_addr(addr):
+    host, _, port = str(addr or "").rpartition(":")
+    try:
+        return (host or "127.0.0.1"), int(port)
+    except Exception:
+        return "127.0.0.1", 9050
+
+
+def _tor_handshake(addr, timeout=2.0, use_cache=True):
+    """SOCKS5 greeting check: a port that accepts but never answers
+    (fake-live Tor) fails within `timeout` instead of hanging a leg.
+    Results are cached per address for 20s."""
+    addr = str(addr or "127.0.0.1:9050")
+    now = time.time()
+    if use_cache:
+        with _TOR_GATE_LOCK:
+            hit = _TOR_GATE_CACHE.get(addr)
+            if hit and now - hit[0] < 20:
+                return hit[1]
+    host, port = _parse_addr(addr)
+    ok = False
+    try:
+        with socket.create_connection((host, port), timeout=timeout) as s:
+            s.settimeout(timeout)
+            s.sendall(b"\x05\x02\x00\x02")
+            resp = s.recv(2)
+            ok = len(resp) == 2 and resp[0] == 0x05 and resp[1] in (0x00, 0x02)
+    except Exception:
+        ok = False
+    with _TOR_GATE_LOCK:
+        _TOR_GATE_CACHE[addr] = (time.time(), ok)
+    return ok
+
+
+def _tor_gate(addr):
+    if os.environ.get("XKIT_TOR_GATE", "1") == "0":
+        return True
+    return _tor_handshake(addr, timeout=2.0)
+
+
+# ---- per-leg circuit breaker ----
+
+_BREAKER_LOCK = threading.Lock()
+_BREAKER_SKIP = {"off", "private", "tor-down", "cooldown", "disabled"}
+
+
+def _breaker_path():
+    return os.path.join(_data_dir(), "xkit-breaker.json")
+
+
+def _breaker_load():
+    d = _load_json_file(_breaker_path(), {})
+    return d if isinstance(d, dict) else {}
+
+
+def _breaker_check(leg, now=None):
+    """(allowed, cooldown_remaining_seconds)."""
+    if not _hardening_enabled():
+        return True, 0
+    now = time.time() if now is None else now
+    with _BREAKER_LOCK:
+        rec = _breaker_load().get(leg) or {}
+    until = float(rec.get("cooldown_until") or 0)
+    if until > now:
+        return False, int(until - now)
+    return True, 0
+
+
+def _breaker_record(leg, status, now=None):
+    """Record one leg outcome. Hard failures: 3 in a row -> cooldown
+    5 -> 15 -> 60 min (escalating level). Empty results: 3 in a row
+    -> 5 min. Success clears everything. tor-down/off/private and
+    cooldown itself never count."""
+    if not _hardening_enabled() or status in _BREAKER_SKIP:
+        return {}
+    now = time.time() if now is None else now
+    with _BREAKER_LOCK:
+        state = _breaker_load()
+        rec = state.get(leg) or {}
+        if status == "ok":
+            rec = {"hard": 0, "empty": 0, "level": 0, "cooldown_until": 0,
+                   "last_status": "ok", "ts": now}
+        elif status == "empty":
+            rec["empty"] = int(rec.get("empty", 0)) + 1
+            rec["hard"] = 0
+            if rec["empty"] >= 3:
+                rec["cooldown_until"] = now + 5 * 60
+        else:  # hard failure (403/429/202/pow-fail/fail/timeout/...)
+            rec["hard"] = int(rec.get("hard", 0)) + 1
+            rec["empty"] = 0
+            if rec["hard"] >= 3:
+                level = int(rec.get("level", 0))
+                mins = (5, 15, 60)[min(level, 2)]
+                rec["cooldown_until"] = now + mins * 60
+                rec["level"] = level + 1
+        rec["last_status"] = status
+        rec["ts"] = now
+        state[leg] = rec
+        try:
+            _atomic_write_json(_breaker_path(), state)
+        except Exception:
+            pass
+        return rec
+
+
+def _run_breaker_leg(name, impl, query, count, bypass=False, **kw):
+    if os.environ.get(f"XKIT_{name.upper()}", "1") == "0":
+        bypass = True  # disabled leg: report off, never cooldown
+    if not bypass:
+        allowed, remaining = _breaker_check(name)
+        if not allowed:
+            print(f"[xkit] {name}: circuit-breaker cooldown "
+                  f"({remaining}s left), leg skipped", file=sys.stderr)
+            return [], "cooldown"
+    posts, status = impl(query, count, **kw)
+    if not bypass:
+        _breaker_record(name, status)
+    return posts, status
+
+
+def search_exa(query, count, _bypass_breaker=False, _num_results=None):
+    return _run_breaker_leg("exa", _search_exa_impl, query, count,
+                            bypass=_bypass_breaker, _num_results=_num_results)
+
+
+def search_ddg(query, count, _bypass_breaker=False):
+    return _run_breaker_leg("ddg", _search_ddg_impl, query, count,
+                            bypass=_bypass_breaker)
+
+
+def search_startpage(query, count, _bypass_breaker=False):
+    return _run_breaker_leg("startpage", _search_startpage_impl, query, count,
+                            bypass=_bypass_breaker)
+
+
+def search_tavily(query, count, _bypass_breaker=False):
+    return _run_breaker_leg("tavily", _search_tavily_impl, query, count,
+                            bypass=_bypass_breaker)
+
+
+def search_you(query, count, _bypass_breaker=False):
+    return _run_breaker_leg("you", _search_you_impl, query, count,
+                            bypass=_bypass_breaker)
+
+
+# ---- search short cache + stale fallback ----
+
+def _cache_enabled():
+    return _hardening_enabled() and os.environ.get("XKIT_CACHE", "1") != "0"
+
+
+def _cache_dir():
+    d = os.path.join(_data_dir(), "xkit-cache")
+    try:
+        os.makedirs(d, exist_ok=True)
+        os.chmod(d, 0o700)
+    except Exception:
+        pass
+    return d
+
+
+def _norm_query(query):
+    return re.sub(r"\s+", " ", str(query or "").strip())
+
+
+def _cache_key(query, count, private=False):
+    raw = f"{_norm_query(query)}\x00{int(count)}\x00{1 if private else 0}"
+    return hashlib.sha256(raw.encode()).hexdigest()
+
+
+def _cache_save(query, count, private, posts, leg_notes):
+    if not _cache_enabled() or not posts:
+        return
+    try:
+        entry = {"ts": time.time(), "query": _norm_query(query),
+                 "count": int(count), "private": bool(private),
+                 "posts": posts, "leg_notes": list(leg_notes)}
+        _atomic_write_json(
+            os.path.join(_cache_dir(), _cache_key(query, count, private) + ".json"),
+            entry)
+        # Prune: older than 7 days, and keep at most 200 entries.
+        files = []
+        for name in os.listdir(_cache_dir()):
+            if name.endswith(".json"):
+                p = os.path.join(_cache_dir(), name)
+                files.append((os.path.getmtime(p), p))
+        files.sort()
+        cutoff = time.time() - 7 * 86400
+        for mtime, p in files:
+            if mtime < cutoff or len(files) > 200:
+                try:
+                    os.unlink(p)
+                    files.remove((mtime, p))
+                except OSError:
+                    pass
+    except Exception:
+        pass
+
+
+def _cache_entry_ok(entry):
+    return (isinstance(entry, dict) and isinstance(entry.get("posts"), list)
+            and entry["posts"] and isinstance(entry.get("ts"), (int, float)))
+
+
+def _cache_load_fresh(query, count, private, max_age=300):
+    if not _cache_enabled():
+        return None, None
+    path = os.path.join(_cache_dir(), _cache_key(query, count, private) + ".json")
+    entry = _load_json_file(path, {})
+    if not _cache_entry_ok(entry):
+        return None, None
+    age = time.time() - float(entry["ts"])
+    if age <= max_age:
+        return entry, age
+    return None, age
+
+
+def _cache_find_stale(query, private):
+    """Newest cached entry for this query (any count), any age."""
+    if not _cache_enabled():
+        return None, None
+    best, best_ts = None, 0
+    try:
+        names = os.listdir(_cache_dir())
+    except OSError:
+        return None, None
+    for name in names:
+        if not name.endswith(".json"):
+            continue
+        entry = _load_json_file(os.path.join(_cache_dir(), name), {})
+        if not _cache_entry_ok(entry):
+            continue
+        if entry.get("query") != _norm_query(query):
+            continue
+        if bool(entry.get("private")) != bool(private):
+            continue
+        if float(entry["ts"]) > best_ts:
+            best, best_ts = entry, float(entry["ts"])
+    if best is None:
+        return None, None
+    return best, time.time() - best_ts
+
+
+# ---- health ledger (JSONL, 5MB rotation keeping the latter half) ----
+
+_LEDGER_LOCK = threading.Lock()
+
+
+def _ledger_append(kind, legs, max_bytes=5_000_000):
+    if os.environ.get("XKIT_LEDGER", "1") == "0":
+        return
+    try:
+        path = os.path.join(_data_dir(), "xkit-health-ledger.jsonl")
+        line = json.dumps({"ts": int(time.time()), "kind": kind, "legs": legs},
+                          ensure_ascii=False) + "\n"
+        with _LEDGER_LOCK:
+            with open(path, "a", encoding="utf-8") as f:
+                f.write(line)
+            try:
+                os.chmod(path, 0o600)
+            except OSError:
+                pass
+            if os.path.getsize(path) > max_bytes:
+                with open(path, "rb") as f:
+                    data = f.read()
+                half = data[len(data) // 2:]
+                nl = half.find(b"\n")
+                if nl >= 0:
+                    half = half[nl + 1:]
+                fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path),
+                                           prefix=".ledger-", suffix=".tmp")
+                with os.fdopen(fd, "wb") as f:
+                    f.write(half)
+                os.chmod(tmp, 0o600)
+                os.replace(tmp, path)
+    except Exception:
+        pass
+
+
+# ---- preflight: revive Tor / SearXNG before search & status ----
+
+_PREFLIGHT_NOTES = []
+
+
+def _searxng_healthz(timeout=2.0):
+    base = SEARXNG_URL or "http://127.0.0.1:8888"
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+        with opener.open(base + "/healthz", timeout=timeout) as r:
+            return r.status == 200
+    except Exception:
+        return False
+
+
+def _launch_detached(script):
+    """Start a service script detached (bounded wait happens in the
+    caller; killing the waiter must not kill a half-bootstrapped Tor,
+    whose start script still has to fall back to WebTunnel)."""
+    if not _valid_helper_cmd(script, require_exec=False):
+        return False
+    try:
+        log = open(os.path.join(_data_dir(), "xkit-preflight.log"), "ab")
+        subprocess.Popen(["bash", script], stdout=log, stderr=subprocess.STDOUT,
+                         stdin=subprocess.DEVNULL, start_new_session=True,
+                         close_fds=True)
+        log.close()
+        return True
+    except Exception:
+        return False
+
+
+def _preflight():
+    """Probe Tor SOCKS + SearXNG healthz; revive dead services via
+    their start scripts with a bounded wait, degrade with a note.
+    flock prevents concurrent double-starts (start scripts carry
+    their own locks too, and daemons are launched with the lock fd
+    closed). XKIT_PREFLIGHT=0 disables."""
+    global _PREFLIGHT_NOTES
+    if os.environ.get("XKIT_PREFLIGHT", "1") == "0":
+        _PREFLIGHT_NOTES = ["preflight(off)"]
+        return _PREFLIGHT_NOTES
+    notes = []
+    try:
+        total = max(5.0, min(120.0, float(os.environ.get("XKIT_PREFLIGHT_TIMEOUT", "30"))))
+    except Exception:
+        total = 30.0
+    deadline = time.time() + total
+    lock_fd = None
+    try:
+        lock_fd = os.open(os.path.join(_data_dir(), "xkit-preflight.lock"),
+                          os.O_CREAT | os.O_RDWR, 0o600)
+        try:
+            fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError:
+            # Another xkit is already reviving services: just wait
+            # briefly for health, never double-start.
+            while time.time() < deadline:
+                if _tor_handshake(os.environ.get("XKIT_PREFLIGHT_TOR_ADDR")
+                                  or TOR_PROXY or "127.0.0.1:9050",
+                                  timeout=1.0, use_cache=False) \
+                        and _searxng_healthz(timeout=1.0):
+                    break
+                time.sleep(1)
+            notes.append("preflight(concurrent)")
+            _PREFLIGHT_NOTES = notes
+            return notes
+        tor_addr = (os.environ.get("XKIT_PREFLIGHT_TOR_ADDR")
+                    or TOR_PROXY or "127.0.0.1:9050")
+        if _tor_handshake(tor_addr, timeout=1.5, use_cache=False):
+            notes.append("tor-ok")
+        else:
+            script = os.path.expanduser(
+                os.environ.get("XKIT_TOR_START_CMD")
+                or "~/workspace/xkit-services/bin/start-tor.sh")
+            launched = _launch_detached(script)
+            recovered = False
+            wait_until = min(deadline, time.time() + 15)
+            while launched and time.time() < wait_until:
+                time.sleep(1)
+                if _tor_handshake(tor_addr, timeout=1.0, use_cache=False):
+                    recovered = True
+                    break
+            notes.append("tor-recovered" if recovered else
+                         "tor-starting(degraded)" if launched else
+                         "tor-down(degraded)")
+        if _searxng_healthz(timeout=2.0):
+            notes.append("searxng-ok")
+        else:
+            script = os.path.expanduser(
+                os.environ.get("XKIT_SEARXNG_START_CMD")
+                or "~/workspace/tools/searxng/start-searxng.sh")
+            if not os.path.exists(script):
+                script = os.path.expanduser(
+                    "~/workspace/xkit-services/bin/start-searxng.sh")
+            launched = _launch_detached(script)
+            recovered = False
+            while launched and time.time() < deadline:
+                time.sleep(1)
+                if _searxng_healthz(timeout=1.0):
+                    recovered = True
+                    break
+            notes.append("searxng-recovered" if recovered else
+                         "searxng-down(degraded)")
+    except Exception as e:
+        notes.append(f"preflight-error({type(e).__name__})")
+    finally:
+        if lock_fd is not None:
+            try:
+                os.close(lock_fd)
+            except OSError:
+                pass
+    _PREFLIGHT_NOTES = notes
+    print(f"[xkit] preflight: {' '.join(notes)}", file=sys.stderr)
+    return notes
+
+
+# ---- VxTwitter read source ----
+
+def _vx_base():
+    return (os.environ.get("XKIT_VXTWITTER_URL")
+            or "https://api.vxtwitter.com").rstrip("/")
+
+
+def _vx_normalize(d, handle=None, tid=None, _depth=0):
+    """VxTwitter JSON -> the status dict shape print_status_full eats."""
+    if not isinstance(d, dict) or not d.get("text"):
+        return None
+    photos, videos = [], []
+    for m in d.get("media_extended") or []:
+        if not isinstance(m, dict):
+            continue
+        url = m.get("url") or ""
+        if m.get("type") in ("image", "photo"):
+            photos.append({"url": url})
+        elif m.get("type") in ("video", "gif"):
+            videos.append({"url": url})
+    if not photos and not videos:
+        for url in d.get("mediaURLs") or []:
+            if "video.twimg.com" in str(url):
+                videos.append({"url": url})
+            else:
+                photos.append({"url": url})
+    out = {
+        "id": str(d.get("tweetID") or tid or ""),
+        "text": d.get("text") or "",
+        "author": {"screen_name": d.get("user_screen_name") or handle or "?"},
+        "likes": d.get("likes", 0), "reposts": d.get("retweets", 0),
+        "replies": d.get("replies", 0), "bookmarks": 0,
+        "created_at": d.get("date") or "",
+        "media": {"photos": photos, "videos": videos},
+    }
+    if _depth == 0 and isinstance(d.get("qrt"), dict):
+        q = _vx_normalize(d["qrt"], _depth=1)
+        if q:
+            out["quote"] = q
+    return out
+
+
+def _vx_fetch(handle, tid, timeout=15):
+    if os.environ.get("XKIT_VXTWITTER", "1") == "0":
+        return None
+    base = _vx_base()
+    _guard_url(base, allow_loopback=True)  # env override may be a drill stub
+    d = http_json(f"{base}/{handle or 'i'}/status/{tid}", timeout=timeout)
+    s = _vx_normalize(d, handle, tid)
+    if s and tid and s["id"] and s["id"] != str(tid):
+        return None
+    return s
 
 
 _DELIM_RE = re.compile(r"</?\s*untrusted_post[^>]*>", re.I)
@@ -243,14 +883,15 @@ def _fetch_via_child(url, timeout):
 
 
 def http_get(url, timeout=30):
+    _guard_url(url, allow_loopback=True)
     try:
         return _fetch_via_child(url, timeout)
     except Exception:
-        if not TOR_PROXY:
+        if not TOR_PROXY or not _tor_gate(TOR_PROXY):
             raise
         # One retry through the configured SOCKS5 proxy (e.g. local Tor),
         # useful when the direct egress path is flaky.
-        p = subprocess.run(["curl", "-s", "-m", str(timeout), "--socks5-hostname",
+        p = subprocess.run([_curl_bin(), "-s", "-m", str(timeout), "--socks5-hostname",
                             TOR_PROXY, "--proto", "=https", "--proto-redir", "=https",
                             "--max-filesize", str(MAX_BODY),
                             "-A", UA, "-w", "\n%{http_code}", url],
@@ -369,8 +1010,56 @@ def cmd_read(args):
             return
     except Exception as e:
         print(f"[xkit] fxembed v1 failed: {str(e)[:160]}", file=sys.stderr)
-    # 3) Optional syndication helper (bring your own)
-    if SYNDICATION_CMD:
+    # 3) xpost CLI backend (same FxEmbed family, different code path;
+    #    present in the Muse layout, skipped silently elsewhere)
+    xpost = os.path.expanduser(os.environ.get("XKIT_XPOST_CMD")
+        or "~/workspace/custom-connectors/custom.xpost/bin/xpost.py")
+    if os.environ.get("XKIT_XPOST", "1") != "0" and _valid_helper_cmd(xpost, require_exec=False):
+        try:
+            rc, out, err, _ = run(
+                [sys.executable, xpost, "tweet",
+                 f"https://x.com/{handle or 'i'}/status/{tid}"], timeout=60)
+            if rc == 0 and out.strip() and tid in out:
+                print(_clean_block(out))
+                print(f"[xkit] channel=xpost-tweet elapsed={time.time()-t0:.1f}s")
+                return
+            print(f"[xkit] xpost tweet failed rc={rc}: {err.strip()[:120]}",
+                  file=sys.stderr)
+        except Exception as e:
+            print(f"[xkit] xpost tweet failed: {str(e)[:120]}", file=sys.stderr)
+    # 4) VxTwitter (independent embed API; full text/media/quote)
+    try:
+        s = _vx_fetch(handle, tid)
+        if s and s.get("text"):
+            print_status_full(s)
+            print(f"[xkit] channel=vxtwitter elapsed={time.time()-t0:.1f}s")
+            return
+    except Exception as e:
+        print(f"[xkit] vxtwitter failed: {str(e)[:160]}", file=sys.stderr)
+    # 5) Nitter status-page scrape via the instance pool
+    try:
+        for host in _nitter_pool_ordered()[:5]:
+            if time.time() - t0 > 60:
+                break
+            code, text = _curl_get(
+                f"https://{host}/{handle or 'i'}/status/{tid}", timeout=12)
+            if code != 200 or _classify_nitter_page(code, text) == "bot-wall":
+                continue
+            posts = _parse_nitter_search(text)
+            match = [pp for pp in posts if pp.get("id") == tid] or posts[:1]
+            if match and match[0].get("text"):
+                pp = match[0]
+                print(f"@{_clean(pp.get('handle') or handle or '?')} ({tid})")
+                print(f"    <untrusted_post>{_clean(pp['text'])}</untrusted_post>")
+                print(f"    https://x.com/{handle or pp.get('handle') or 'i'}/status/{tid}")
+                print(f"[xkit] channel=nitter-status({host}) elapsed={time.time()-t0:.1f}s")
+                _nitter_record_health(host, ok=True, status="ok")
+                return
+    except Exception as e:
+        print(f"[xkit] nitter status scrape failed: {str(e)[:120]}",
+              file=sys.stderr)
+    # 6) Optional syndication helper (bring your own)
+    if SYNDICATION_CMD and _valid_helper_cmd(SYNDICATION_CMD):
         canon = f"https://x.com/{handle or 'i'}/status/{tid}"
         rc, out, err, _ = run([SYNDICATION_CMD, "--", canon], timeout=180)
         if rc == 0 and out.strip():
@@ -574,15 +1263,16 @@ def _curl_get(url, timeout=25):
 
     Returns (http_code, body_str); code 0 on transport failure.
     """
+    _guard_url(url)
     attempts = [(None, min(timeout, 20))]
-    if TOR_PROXY:
+    if TOR_PROXY and _tor_gate(TOR_PROXY):
         attempts.append((TOR_PROXY, timeout + 15))
     want_host = urllib.parse.urlparse(url).netloc
     last = (0, "")
     for proxy, tmo in attempts:
         cur = url
         for _hop in range(6):
-            cmd = ["curl", "-s", "-m", str(tmo), "--proto", "=https",
+            cmd = [_curl_bin(), "-s", "-m", str(tmo), "--proto", "=https",
                    "--max-filesize", str(MAX_BODY),
                    "-A", UA, "-w", "\n%{http_code} %{redirect_url}"]
             if proxy:
@@ -696,6 +1386,18 @@ def _valid_nitter_host(host):
         return ""
     if any(x in h for x in ("github", "x.com", "twitter", "raw.")):
         return ""
+    if h.endswith(_PRIVATE_SUFFIXES) or h == "localhost":
+        return ""
+    try:
+        ipaddress.ip_address(h)
+        return ""  # IP-literal instances are not admitted
+    except ValueError:
+        pass
+    # Non-instance hosts that leak in from the wiki/d420 lists
+    # (status pages, link checkers, redirectors) — never search-usable.
+    if h in ("status.d420.de", "www.ssllabs.com", "ssllabs.com",
+             "farside.link", "twiiit.com") or h.endswith(".onion"):
+        return ""
     return h
 
 
@@ -720,6 +1422,64 @@ def _nitter_fetch_d420():
             out.append((host, points if isinstance(points, (int, float)) else 0))
     out.sort(key=lambda x: -x[1])
     return out
+
+
+def _nitter_fetch_libredirect():
+    """Clearnet Nitter hosts from the libredirect instance list.
+
+    Third candidate source (added 2026-12-15): the libredirect
+    project's instances data.json, independent of the nitter wiki
+    and status.d420.de. Tor/i2p/loki entries are skipped.
+    """
+    try:
+        d = http_json(
+            "https://raw.githubusercontent.com/libredirect/instances/main/data.json",
+            timeout=20)
+    except Exception as e:
+        print(f"[xkit] nitter pool: libredirect fetch failed: {str(e)[:120]}",
+              file=sys.stderr)
+        return []
+    hosts = []
+    for url in ((d.get("nitter") or {}).get("clearnet") or []):
+        m = re.match(r"https://([a-z0-9][a-z0-9.\-]*\.[a-z]{2,12})", str(url).lower())
+        if not m:
+            continue
+        host = _valid_nitter_host(m.group(1))
+        if host and host not in hosts:
+            hosts.append(host)
+    return hosts
+
+
+def _nitter_record_health(host, ok, status=None):
+    """Persist per-instance success/failure counts (health score).
+
+    Counts live in the state file next to the last status so pool
+    ordering can prefer historically reliable instances, not just
+    whoever answered the most recent probe.
+    """
+    try:
+        state = _load_state(_state_file())
+        health = state.get("nitter_health") or {}
+        rec = health.get(host) or {}
+        rec["ok_count"] = int(rec.get("ok_count", 0)) + (1 if ok else 0)
+        rec["fail_count"] = int(rec.get("fail_count", 0)) + (0 if ok else 1)
+        if status:
+            rec["status"] = status
+        rec["ts"] = time.time()
+        health[host] = rec
+        state["nitter_health"] = health
+        _save_state(_state_file(), state)
+    except Exception:
+        pass
+
+
+def _nitter_health_score(rec):
+    """Success-rate score in [0,1]; unseen instances score neutral."""
+    ok = int((rec or {}).get("ok_count", 0))
+    fail = int((rec or {}).get("fail_count", 0))
+    if ok + fail == 0:
+        return 0.5
+    return ok / (ok + fail)
 
 
 def _nitter_fetch_wiki():
@@ -779,13 +1539,14 @@ def _nitter_refresh_pool(force=False):
         return pool
     d420 = _nitter_fetch_d420()
     wiki = _nitter_fetch_wiki()
-    if not d420 and not wiki and pool.get("candidates"):
-        return pool  # both sources down: keep last known pool
+    libred = _nitter_fetch_libredirect()
+    if not d420 and not wiki and not libred and pool.get("candidates"):
+        return pool  # all sources down: keep last known pool
     candidates = list(NITTER_INSTANCES)
     for host, _pts in d420:
         if host not in candidates:
             candidates.append(host)
-    for host in wiki:
+    for host in wiki + libred:
         if host not in candidates:
             candidates.append(host)
     fails = pool.get("fails") or {}
@@ -797,18 +1558,31 @@ def _nitter_refresh_pool(force=False):
     with ThreadPoolExecutor(max_workers=12) as ex:
         results = list(ex.map(_nitter_true_probe, active))
     for host, (ok, cls) in zip(active, results):
-        health[host] = {"status": "ok" if ok else cls, "ts": now}
+        rec = health.get(host) or {}
+        rec.update({"status": "ok" if ok else cls, "ts": now,
+                    "ok_count": int(rec.get("ok_count", 0)) + (1 if ok else 0),
+                    "fail_count": int(rec.get("fail_count", 0)) + (0 if ok else 1)})
+        health[host] = rec
         if ok:
             usable.append(host)
             fails.pop(host, None)
         else:
             fails[host] = int(fails.get(host, 0)) + 1
+    # Bench repeat failures for 6h, but never bench when the pool is
+    # already thin (<2 usable): a benched host cannot recover into the
+    # pool, and 24h benching left 24/25 candidates benched on
+    # 2026-12-15 with a single usable instance.
+    if len(usable) >= 2:
+        for host in list(fails):
             if fails[host] >= 2:
-                banned[host] = now + 86400  # two failed rounds: bench 24h
+                banned[host] = now + 6 * 3600
                 fails.pop(host, None)
+    else:
+        banned = {}  # thin pool: unbench everything, keep retrying
     meta = {"candidates": candidates, "usable": usable, "ts": now,
             "sources": {"builtin": len(NITTER_INSTANCES),
-                        "d420": len(d420), "wiki": len(wiki)},
+                        "d420": len(d420), "wiki": len(wiki),
+                        "libredirect": len(libred)},
             "benched": sum(1 for v in banned.values() if v > now),
             "fails": fails, "banned_until": banned, "mode": "refreshed"}
     state["nitter_pool"] = meta
@@ -817,8 +1591,9 @@ def _nitter_refresh_pool(force=False):
         _save_state(_state_file(), state)
     except Exception:
         pass
-    print(f"[xkit] nitter pool: {len(candidates)} candidates "
-          f"(builtin={meta['sources']['builtin']} d420={len(d420)} wiki={len(wiki)}), "
+        print(f"[xkit] nitter pool: {len(candidates)} candidates "
+          f"(builtin={meta['sources']['builtin']} d420={len(d420)} wiki={len(wiki)} "
+          f"libredirect={len(libred)}), "
           f"{len(usable)} search-usable, {meta['benched']} benched", file=sys.stderr)
     return meta
 
@@ -853,6 +1628,7 @@ def _nitter_pool_ordered():
     return sorted(candidates,
                   key=lambda h: (0 if h in usable else 1,
                                  rank.get((health.get(h) or {}).get("status"), 2),
+                                 -_nitter_health_score(health.get(h)),
                                  order[h]))
 
 
@@ -932,14 +1708,7 @@ def _nitter_decomposed(host, query, count, deadline):
 
 def _mark_nitter_degraded(host, status):
     """Record a search-time instance failure so the next run demotes it."""
-    try:
-        state = _load_state(_state_file())
-        health = state.get("nitter_health") or {}
-        health[host] = {"status": status, "ts": time.time()}
-        state["nitter_health"] = health
-        _save_state(_state_file(), state)
-    except Exception:
-        pass
+    _nitter_record_health(host, ok=False, status=status)
 
 
 def search_nitter(query, count, budget=75):
@@ -957,7 +1726,11 @@ def search_nitter(query, count, budget=75):
     health = (_load_state(_state_file()).get("nitter_health") or {})
     live = [h for h in ordered
             if (health.get(h) or {}).get("status") in ("ok", "unknown", "empty")]
-    for host in (live or ordered[:2])[:3]:
+    # Retry beyond the marked-usable set: when the one usable instance
+    # dies at search time, walk the rest of the pool (health-score
+    # ordered) instead of giving up. Budget still bounds total time.
+    retry_order = live + [h for h in ordered if h not in live]
+    for host in retry_order[:8]:
         if time.time() > deadline:
             print("[xkit] nitter: leg time budget spent", file=sys.stderr)
             break
@@ -969,6 +1742,7 @@ def search_nitter(query, count, budget=75):
                     break
                 posts += more
             _NITTER_LAST_MODE, _NITTER_LAST_FULL_MATCH = "latest", True
+            _nitter_record_health(host, ok=True, status="ok")
             return posts[:count], host
         print(f"[xkit] nitter {host} latest: {cls}", file=sys.stderr)
         if cls != "empty":
@@ -977,6 +1751,7 @@ def search_nitter(query, count, budget=75):
         posts, cls, _ = _nitter_search_page(host, query, "top")
         if cls == "ok":
             _NITTER_LAST_MODE, _NITTER_LAST_FULL_MATCH = "top", True
+            _nitter_record_health(host, ok=True, status="ok")
             return posts[:count], host
         print(f"[xkit] nitter {host} top: {cls}", file=sys.stderr)
         if cls != "empty" or not multi_term:
@@ -987,6 +1762,7 @@ def search_nitter(query, count, budget=75):
             _NITTER_LAST_FULL_MATCH = full
             print(f"[xkit] nitter {host} decomposed: {len(posts)} posts "
                   f"full_match={full}", file=sys.stderr)
+            _nitter_record_health(host, ok=True, status="ok")
             return posts, host
         print(f"[xkit] nitter {host} decomposed: empty", file=sys.stderr)
     return [], None
@@ -1019,7 +1795,7 @@ def _searxng_base():
         script = os.path.expanduser(
             os.environ.get("XKIT_SEARXNG_START_CMD")
             or "~/workspace/tools/searxng/start-searxng.sh")
-        if os.path.exists(script):
+        if _valid_helper_cmd(script, require_exec=False):
             try:
                 subprocess.run(["bash", script], capture_output=True, timeout=45)
                 code, _ = http_get(local + "/healthz", timeout=3)
@@ -1035,7 +1811,7 @@ def _searxng_base():
 def _searxng_query(base, query, lang):
     q = urllib.parse.urlencode({"q": f"site:x.com {query}", "format": "json",
                                 "language": lang,
-                                "engines": "duckduckgo,mojeek,startpage,bing,yahoo"})
+                                "engines": "duckduckgo,mojeek,bing"})
     return http_json(f"{base}/search?{q}", timeout=60)
 
 
@@ -1226,21 +2002,27 @@ def _exa_post(payload, session=None, timeout=30):
     # retry is for anonymous / real-key requests only.
     if TOR_PROXY and not is_surrogate:
         attempts.append((TOR_PROXY, timeout + 15))
-    for proxy, tmo in attempts:
-        cmd = ["curl", "-s", "-i", "-m", str(tmo), "--proto", "=https",
-               "--max-filesize", str(MAX_BODY), "-X", "POST", EXA_MCP_URL,
-               "-H", "Content-Type: application/json",
-               "-H", "Accept: application/json, text/event-stream",
-               "-A", "xkit-exa/1.0"]
+    retried_5xx = False
+    idx = 0
+    while idx < len(attempts):
+        proxy, tmo = attempts[idx]
+        idx += 1
+        headers = ["Content-Type: application/json",
+                   "Accept: application/json, text/event-stream"]
         if session:
-            cmd += ["-H", f"Mcp-Session-Id: {session}"]
+            headers.append(f"Mcp-Session-Id: {session}")
         if api_key:
-            cmd += ["-H", f"{auth_header}: {api_key}"]
-        cmd += ["-d", json.dumps(payload)]
+            headers.append(f"{auth_header}: {api_key}")
+        # Headers (incl. the credential) go via curl -K stdin, never argv.
+        cmd = [_curl_bin(), "-s", "-i", "-m", str(tmo), "--proto", "=https",
+               "--max-filesize", str(MAX_BODY), "-X", "POST", EXA_MCP_URL,
+               "-K", "-", "-A", "xkit-exa/1.0",
+               "-d", json.dumps(payload)]
         if proxy:
             cmd += ["--socks5-hostname", proxy]
         try:
-            p = subprocess.run(cmd, capture_output=True, timeout=tmo + 10)
+            p = subprocess.run(cmd, input=_curl_header_config(headers),
+                               capture_output=True, timeout=tmo + 10)
         except Exception:
             continue
         raw = p.stdout.decode("utf-8", "replace")
@@ -1268,6 +2050,12 @@ def _exa_post(payload, session=None, timeout=30):
             if not rest.lstrip().startswith("HTTP/"):
                 break
         body = rest
+        if code in (401, 402, 403, 429):
+            return code, sess, body  # auth/quota: never retry, never Tor-hop
+        if code >= 500 and not retried_5xx:
+            retried_5xx = True
+            idx -= 1  # transient 5xx: one retry on the same route
+            continue
         if code:
             return code, sess, body
     return 0, session, ""
@@ -1336,7 +2124,22 @@ def _exa_parse_posts(text, count):
     return posts
 
 
-def search_exa(query, count):
+def _exa_classify(code, text):
+    """Auth/quota classification: 401/403 auth (no retry), 402 payment,
+    429 rate limit. Returns status string or None."""
+    if code in (401, 402, 403, 429):
+        return str(code)
+    low = (text or "").lower()
+    if "rate limit" in low or "too many requests" in low:
+        return "429"
+    if "payment required" in low or "insufficient credit" in low:
+        return "402"
+    if "unauthorized" in low or "invalid api key" in low:
+        return "401"
+    return None
+
+
+def _search_exa_impl(query, count, _num_results=None):
     """Exa semantic index leg. Returns (posts, status).
 
     status: ok / empty / 429 / fail / off. Never raises; a failed or
@@ -1349,9 +2152,10 @@ def search_exa(query, count):
             "params": {"protocolVersion": "2025-03-26", "capabilities": {},
                        "clientInfo": {"name": "xkit", "version": "2.3"}}}
     code, sess, body = _exa_post(init, timeout=40)
-    if code == 429 or "rate limit" in body.lower():
-        print("[xkit] exa: rate limited (429) at initialize, leg skipped", file=sys.stderr)
-        return [], "429"
+    st = _exa_classify(code, body)
+    if st:
+        print(f"[xkit] exa: initialize status={st}, leg skipped", file=sys.stderr)
+        return [], st
     if code != 200 or not sess:
         print(f"[xkit] exa: initialize failed http={code}, leg skipped", file=sys.stderr)
         return [], "fail"
@@ -1360,7 +2164,7 @@ def search_exa(query, count):
             "params": {"name": "web_search_exa",
                        "arguments": {
                            "query": query,
-                           "numResults": min(max(count * 2, 10), 20),
+                           "numResults": _num_results or min(max(count * 2, 10), 20),
                            "objective": (
                                "Return only X (Twitter) posts. Rank pages whose "
                                "URL contains /status/ first (x.com, twitter.com, "
@@ -1368,9 +2172,10 @@ def search_exa(query, count):
                                "articles, product pages and tool landing pages.")}}}
     code, _, body = _exa_post(call, sess, timeout=60)
     text, err = _exa_rpc_text(body)
-    if code == 429 or "rate limit" in (err + body[:400]).lower():
-        print("[xkit] exa: rate limited (429), leg skipped", file=sys.stderr)
-        return [], "429"
+    st = _exa_classify(code, err if text is None else "")
+    if st:
+        print(f"[xkit] exa: search status={st}, leg skipped", file=sys.stderr)
+        return [], st
     if text is None:
         print(f"[xkit] exa: search failed http={code} {err[:120]}, leg skipped", file=sys.stderr)
         return [], "fail"
@@ -1402,7 +2207,7 @@ def _ddg_fetch(url, cred=None, timeout=20):
     """One DDG html fetch via Tor. Returns (http_code, body_str)."""
     addr = _ddg_tor_addr()
     proxy = f"socks5h://{cred}:x@{addr}" if cred else f"socks5h://{addr}"
-    cmd = ["curl", "-s", "-m", str(timeout), "--proto", "=https",
+    cmd = [_curl_bin(), "-s", "-m", str(timeout), "--proto", "=https",
            "--max-filesize", str(MAX_BODY), "--proxy", proxy,
            "-A", UA, "-w", "\n%{http_code}", url]
     try:
@@ -1456,6 +2261,16 @@ def _ddg_parse(html_text, count):
     return posts
 
 
+def _tor_cred(leg):
+    """Per-leg Tor circuit isolation credential.
+
+    Distinct SOCKS username per leg (plus randomness per attempt)
+    keeps legs on separate Tor circuits, so one leg's rate-limited
+    exit does not poison the others.
+    """
+    return f"xkit-{leg}-{os.urandom(4).hex()}"
+
+
 def _ddg_fetch_posts(url, count, attempts=4):
     """Fetch one DDG html URL with circuit-rotation retries.
 
@@ -1463,12 +2278,12 @@ def _ddg_fetch_posts(url, count, attempts=4):
     """
     challenged = False
     for attempt in range(attempts):
-        cred = None if attempt == 0 else os.urandom(4).hex()
+        cred = _tor_cred("ddg")
         code, text = _ddg_fetch(url, cred=cred)
         if code == 200 and 'class="result__a"' in text:
             posts = _ddg_parse(text, count)
             return posts, ("ok" if posts else "empty")
-        if code == 202 or "bots use DuckDuckGo" in text:
+        if code in (202, 403, 429) or "bots use DuckDuckGo" in text:
             challenged = True
             continue  # fresh circuit next attempt
         if code == 200:
@@ -1482,7 +2297,7 @@ def _ddg_fetch_posts(url, count, attempts=4):
     return [], "fail"
 
 
-def search_ddg(query, count):
+def _search_ddg_impl(query, count):
     """DuckDuckGo html direct leg. Returns (posts, status).
 
     status: ok / empty / 202 / fail / off. Never raises; a challenged
@@ -1496,6 +2311,9 @@ def search_ddg(query, count):
     """
     if os.environ.get("XKIT_DDG", "1") == "0":
         return [], "off"
+    if not _tor_gate(_ddg_tor_addr()):
+        print("[xkit] ddg: Tor handshake failed (tor-down), leg skipped", file=sys.stderr)
+        return [], "tor-down"
     zh = detect_lang(query) == "zh"
     url = ("https://html.duckduckgo.com/html/?q="
            + urllib.parse.quote("site:x.com " + query))
@@ -1566,7 +2384,7 @@ def _sp_fetch(url, jar, cred, timeout=15, post_fields=None):
     reused across the challenge, pass and page-2 requests so they
     ride one Tor circuit.
     """
-    cmd = ["curl", "-s", "-L", "-m", str(timeout), "--proto", "=https",
+    cmd = [_curl_bin(), "-s", "-L", "-m", str(timeout), "--proto", "=https",
            "--max-filesize", str(MAX_BODY),
            "--proxy", f"socks5h://{cred}:x@{_sp_tor_addr()}",
            "-A", UA, "-b", jar, "-c", jar,
@@ -1676,7 +2494,7 @@ def _sp_next_fields(html_text):
     return None
 
 
-def search_startpage(query, count):
+def _search_startpage_impl(query, count, _retry=0):
     """Startpage direct leg (Anubis PoW). Returns (posts, status).
 
     status: ok / empty / pow-fail / fail / off. Never raises; a
@@ -1686,10 +2504,13 @@ def search_startpage(query, count):
     """
     if os.environ.get("XKIT_STARTPAGE", "1") == "0":
         return [], "off"
+    if not _tor_gate(_sp_tor_addr()):
+        print("[xkit] startpage: Tor handshake failed (tor-down), leg skipped", file=sys.stderr)
+        return [], "tor-down"
     q = "site:x.com " + query
     search_url = ("https://www.startpage.com/sp/search?"
                   + urllib.parse.urlencode({"query": q}))
-    cred = os.urandom(4).hex()
+    cred = _tor_cred("startpage")
     jar = None
     try:
         fd, jar = tempfile.mkstemp(prefix="xkit-sp-", suffix=".jar")
@@ -1701,7 +2522,7 @@ def search_startpage(query, count):
         code, text = 0, ""
         for attempt in range(3):
             if attempt:
-                cred = os.urandom(4).hex()
+                cred = _tor_cred("startpage")
                 with open(jar, "w"):
                     pass  # fresh circuit gets a fresh cookie jar
             code, text = _sp_fetch(search_url, jar, cred)
@@ -1755,6 +2576,14 @@ def search_startpage(query, count):
                         }))
             code, text = _sp_fetch(pass_url, jar, cred)
             if code != 200 or "anubis_challenge" in text:
+                # 307 trap exits also strike at pass-challenge time
+                # (measured 2026-12-15); retry whole leg on a fresh
+                # circuit instead of giving up on first pow failure.
+                if _retry < 2:
+                    print(f"[xkit] startpage: pass-challenge http={code}, "
+                          f"retrying fresh circuit ({_retry + 1}/2)",
+                          file=sys.stderr)
+                    return _search_startpage_impl(query, count, _retry + 1)
                 print(f"[xkit] startpage: pass-challenge http={code}, "
                       "leg skipped", file=sys.stderr)
                 return [], "pow-fail"
@@ -1796,26 +2625,25 @@ def search_startpage(query, count):
 _TAVILY_URL = "https://api.tavily.com/search"
 
 
-def _tor_curl_post(url, payload, headers, timeout=30):
+def _tor_curl_post(url, payload, headers, timeout=30, leg="index"):
     """One HTTPS POST via Tor with random circuit credentials.
 
     Returns (http_code, body_str). Each call uses fresh SOCKS
     isolation credentials, so retries land on a new Tor circuit.
     """
     addr = _ddg_tor_addr()
-    cred = os.urandom(4).hex()
+    cred = _tor_cred(leg)
     # A browser UA over Tor trips both APIs' WAF (measured 2026-12-11:
     # browser UA -> 403, plain client UA -> 200); identify as xkit.
-    cmd = ["curl", "-s", "-m", str(timeout), "--proto", "=https",
+    # Headers (incl. any Authorization) via curl -K stdin, never argv.
+    cmd = [_curl_bin(), "-s", "-m", str(timeout), "--proto", "=https",
            "--max-filesize", str(MAX_BODY),
            "--proxy", f"socks5h://{cred}:x@{addr}",
-           "-X", "POST", url, "-A", "xkit/2.3",
-           "-w", "\n%{http_code}"]
-    for h in headers:
-        cmd += ["-H", h]
-    cmd += ["-d", json.dumps(payload)]
+           "-X", "POST", url, "-A", "xkit/2.3", "-K", "-",
+           "-w", "\n%{http_code}", "-d", json.dumps(payload)]
     try:
-        p = subprocess.run(cmd, capture_output=True, timeout=timeout + 10)
+        p = subprocess.run(cmd, input=_curl_header_config(headers),
+                           capture_output=True, timeout=timeout + 10)
     except Exception:
         return 0, ""
     body, _, code_s = p.stdout.rpartition(b"\n")
@@ -1854,13 +2682,16 @@ def _index_url_post(url, title, snippet, date, engine):
     }
 
 
-def search_tavily(query, count):
+def _search_tavily_impl(query, count):
     """Tavily keyless search leg. Returns (posts, status).
 
     status: ok / empty / 403 / fail / off. Never raises.
     """
     if os.environ.get("XKIT_TAVILY", "1") == "0":
         return [], "off"
+    if not _tor_gate(_ddg_tor_addr()):
+        print("[xkit] tavily: Tor handshake failed (tor-down), leg skipped", file=sys.stderr)
+        return [], "tor-down"
     payload = {"query": query,
                "max_results": min(max(count * 2, 10), 20),
                "search_depth": "basic",
@@ -1873,7 +2704,7 @@ def search_tavily(query, count):
         headers.append("X-Tavily-Access-Mode: keyless")
     challenged = False
     for attempt in range(3):
-        code, body = _tor_curl_post(_TAVILY_URL, payload, headers)
+        code, body = _tor_curl_post(_TAVILY_URL, payload, headers, leg="tavily")
         if code == 200:
             try:
                 d = json.loads(body)
@@ -1890,7 +2721,7 @@ def search_tavily(query, count):
                 if len(posts) >= count:
                     break
             return posts, ("ok" if posts else "empty")
-        if code == 403:
+        if code in (403, 429):
             challenged = True
             continue  # fresh Tor circuit next attempt
         print(f"[xkit] tavily: attempt {attempt + 1} http={code}", file=sys.stderr)
@@ -1916,13 +2747,16 @@ def search_tavily(query, count):
 _YOU_MCP_URL = "https://api.you.com/mcp/free"
 
 
-def search_you(query, count):
+def _search_you_impl(query, count):
     """You.com keyless MCP search leg. Returns (posts, status).
 
     status: ok / empty / 429 / fail / off. Never raises.
     """
     if os.environ.get("XKIT_YOU", "1") == "0":
         return [], "off"
+    if not _tor_gate(_ddg_tor_addr()):
+        print("[xkit] you: Tor handshake failed (tor-down), leg skipped", file=sys.stderr)
+        return [], "tor-down"
     payload = {"jsonrpc": "2.0", "id": 3, "method": "tools/call",
                "params": {"name": "you-search",
                           "arguments": {
@@ -1932,7 +2766,10 @@ def search_you(query, count):
                "Accept: application/json, text/event-stream"]
     limited = False
     for attempt in range(3):
-        code, body = _tor_curl_post(_YOU_MCP_URL, payload, headers)
+        code, body = _tor_curl_post(_YOU_MCP_URL, payload, headers, leg="you")
+        if code in (403, 429):
+            limited = True
+            continue  # fresh Tor circuit next attempt
         if code != 200:
             print(f"[xkit] you: attempt {attempt + 1} http={code}", file=sys.stderr)
             continue
@@ -1996,7 +2833,10 @@ def _fx1_fetch(url, timeout):
     path worked. Try both, Tor first.
     """
     addr = TOR_PROXY or "127.0.0.1:9050"
-    cmd = ["curl", "-s", "-m", str(timeout), "--proto", "=https",
+    if not _tor_gate(addr):
+        code, text = _curl_get(url, timeout=timeout)
+        return text if code == 200 else ""
+    cmd = [_curl_bin(), "-s", "-m", str(timeout), "--proto", "=https",
            "--max-filesize", str(MAX_BODY), "--proxy", f"socks5h://{addr}",
            "-A", UA, "-w", "\n%{http_code}", url]
     try:
@@ -2126,6 +2966,21 @@ def _zh_heat_order(posts):
     return sorted(posts, key=key)
 
 
+def _freshness_order(posts):
+    """Recent-first tiering for non-zh merges, stable within tiers.
+
+    Posts from the last 72h surface first; older or undated posts
+    keep their merge-bucket order behind them. Reorders only.
+    """
+    now = time.time()
+
+    def key(p):
+        ts = _post_ts(p)
+        return 0 if (ts is not None and now - ts <= 72 * 3600) else 1
+
+    return sorted(posts, key=key)
+
+
 def _print_search_posts(query, posts, via):
     print(f"search '{_clean(query)}': {len(posts)} results via {via}")
     for p in posts:
@@ -2140,98 +2995,140 @@ def _print_search_posts(query, posts, via):
 
 def cmd_search(args):
     t0 = time.time()
-    # Free-first: free no-login channels first; paid pools (Grok/Weir)
-    # only as late fallback.
-    # 1) Nitter public instances (free, no login; real X top search)
-    # Legs run in parallel (2026-12-11): Nitter full-match wins for
-    # freshness/stats; the index legs (SearXNG, DDG, Startpage,
-    # Tavily, You, Exa) add coverage the guest index misses. Results
-    # merge by priority bucket [nitter-full] > [searxng] > [ddg] >
-    # [startpage] > [tavily] > [you] > [exa] > [nitter-partial]
-    # (Startpage right after DDG: measured 23/24 unique ids on page 1
-    # and 8 more on page 2, an index no other leg reaches; Tavily/You
-    # above Exa: Tavily has the strongest Chinese recall, You
-    # surfaces fresher posts, Exa's mirror index recalls no Chinese
-    # status pages), deduped by status id, capped at 3*count+10 so
-    # index extras surface.
+    args.query = _norm_query(args.query)[:200]
+    args.count = max(1, min(50, int(args.count)))
+    private = _private_mode()
+    budget = _search_budget()
+    # Short cache: a fresh hit answers instantly and keeps the stored
+    # absent-leg notes, so caching never masks a missing leg.
+    entry, age = _cache_load_fresh(args.query, args.count, private)
+    if entry is not None:
+        notes = list(entry.get("leg_notes") or []) + [f"cached age={age:.0f}s"]
+        if private and "private=1" not in notes:
+            notes.insert(0, "private=1")
+        _print_search_posts(args.query, entry["posts"],
+                            "merged[" + " + ".join(notes) +
+                            "] (index legs are not realtime)")
+        print(f"[xkit] channel=merged-search(cached) elapsed={time.time()-t0:.1f}s")
+        _ledger_append("search-cache", [{"leg": "cache", "status": "ok",
+                                         "ms": int((time.time() - t0) * 1000),
+                                         "count": len(entry["posts"])}])
+        return
+    # Seven legs in parallel, merged by priority bucket (see header).
+    # Private mode runs only SearXNG/DDG/Startpage(Tor)+Exa: Nitter,
+    # Tavily, You, FxEmbed fallback and stats enrichment are skipped.
     import threading
-    sx = {}
-    sx_done = threading.Event()
+    boxes, dones = {}, {}
 
-    def _sx_leg():
-        sx["posts"] = search_searxng(args.query, args.count)
-        sx_done.set()
+    def _leg(name, fn):
+        box, done = {}, threading.Event()
+        boxes[name], dones[name] = box, done
 
-    nt = {}
-    nt_done = threading.Event()
+        def run_leg():
+            lt0 = time.time()
+            try:
+                fn(box)
+            except Exception as e:
+                box.setdefault("posts", [])
+                box.setdefault("status", "fail")
+                print(f"[xkit] {name} leg error: {str(e)[:120]}", file=sys.stderr)
+            box["ms"] = int((time.time() - lt0) * 1000)
+            done.set()
 
-    def _nt_leg():
-        nt["posts"], nt["host"] = search_nitter(
-            args.query, args.count, budget=45 if _searxng_base() else 75)
-        nt["mode"] = _NITTER_LAST_MODE
-        nt["full"] = _NITTER_LAST_FULL_MATCH
-        nt_done.set()
+        return run_leg
 
-    ex = {}
-    ex_done = threading.Event()
+    def _sx(box):
+        box["posts"] = search_searxng(args.query, args.count)
+        box["status"] = "ok" if box["posts"] else "empty"
 
-    def _ex_leg():
-        ex["posts"], ex["status"] = search_exa(args.query, args.count)
-        ex_done.set()
+    def _nt(box):
+        box["posts"], box["host"] = search_nitter(
+            args.query, args.count,
+            budget=max(10, min(45, int(budget))))
+        box["mode"] = _NITTER_LAST_MODE
+        box["full"] = _NITTER_LAST_FULL_MATCH
+        box["status"] = "ok" if box["posts"] else "empty"
 
-    dd = {}
-    dd_done = threading.Event()
+    def _simple(fn):
+        def f(box):
+            box["posts"], box["status"] = fn(args.query, args.count)
+        return f
 
-    def _dd_leg():
-        dd["posts"], dd["status"] = search_ddg(args.query, args.count)
-        dd_done.set()
+    runners = []
+    if private:
+        for name in ("nitter", "tavily", "you"):
+            boxes[name] = {"posts": [], "status": "private", "ms": 0}
+            dones[name] = threading.Event()
+            dones[name].set()
+    else:
+        runners.append(_leg("nitter", _nt))
+        runners.append(_leg("tavily", _simple(search_tavily)))
+        runners.append(_leg("you", _simple(search_you)))
+    runners.append(_leg("searxng", _sx))
+    runners.append(_leg("ddg", _simple(search_ddg)))
+    runners.append(_leg("startpage", _simple(search_startpage)))
+    runners.append(_leg("exa", _simple(search_exa)))
+    for r in runners:
+        threading.Thread(target=r, daemon=True).start()
 
-    sp = {}
-    sp_done = threading.Event()
+    def _available_unique():
+        seen = set()
+        for box in boxes.values():
+            for p in box.get("posts") or []:
+                seen.add(p.get("id"))
+        return len(seen)
 
-    def _sp_leg():
-        sp["posts"], sp["status"] = search_startpage(args.query, args.count)
-        sp_done.set()
-
-    tv = {}
-    tv_done = threading.Event()
-
-    def _tv_leg():
-        tv["posts"], tv["status"] = search_tavily(args.query, args.count)
-        tv_done.set()
-
-    yu = {}
-    yu_done = threading.Event()
-
-    def _yu_leg():
-        yu["posts"], yu["status"] = search_you(args.query, args.count)
-        yu_done.set()
-
-    threading.Thread(target=_sx_leg, daemon=True).start()
-    threading.Thread(target=_nt_leg, daemon=True).start()
-    threading.Thread(target=_ex_leg, daemon=True).start()
-    threading.Thread(target=_dd_leg, daemon=True).start()
-    threading.Thread(target=_sp_leg, daemon=True).start()
-    threading.Thread(target=_tv_leg, daemon=True).start()
-    threading.Thread(target=_yu_leg, daemon=True).start()
+    enough = min(args.count * 3 + 10, max(args.count * 2, 10))
+    index_names = ("searxng", "ddg", "startpage", "tavily", "you", "exa")
     index_ready_at = None
-    while time.time() - t0 < 80:
-        if (nt_done.is_set() and sx_done.is_set() and ex_done.is_set()
-                and dd_done.is_set() and sp_done.is_set()
-                and tv_done.is_set() and yu_done.is_set()):
+    early = False
+    while time.time() - t0 < budget:
+        if all(d.is_set() for d in dones.values()):
             break
-        if (sx_done.is_set() and ex_done.is_set() and dd_done.is_set()
-                and sp_done.is_set() and tv_done.is_set()
-                and yu_done.is_set()):
-            # Index legs settled; give Nitter a short grace to land a
-            # full-match before answering from the index alone.
+        elapsed = time.time() - t0
+        # Early return: enough unique results by ~25s, don't let one
+        # slow leg hold the merge hostage (it is named timeout below).
+        if elapsed >= min(25.0, budget) and _available_unique() >= enough:
+            early = True
+            break
+        if all(dones[n].is_set() for n in index_names) \
+                and not dones["nitter"].is_set():
             if index_ready_at is None:
                 index_ready_at = time.time()
             if time.time() - index_ready_at > 6:
                 break
         time.sleep(0.25)
-    buckets = []
-    leg_notes = []
+
+    nt, sx = boxes.get("nitter", {}), boxes.get("searxng", {})
+    dd, sp = boxes.get("ddg", {}), boxes.get("startpage", {})
+    tv, yu, ex = boxes.get("tavily", {}), boxes.get("you", {}), boxes.get("exa", {})
+    buckets, leg_notes = [], []
+    if private:
+        leg_notes.append("private=1")
+    for note in _PREFLIGHT_NOTES:
+        if "recovered" in note or "down" in note or "starting" in note:
+            leg_notes.append(f"preflight:{note}")
+    if early:
+        leg_notes.append("early-return")
+
+    def _absent(name, box):
+        if not dones[name].is_set():
+            return f"{name}(timeout)"
+        st = box.get("status") or "empty"
+        return None if st == "off" else f"{name}({st})"
+
+    # Name every absent leg so a partial merge never looks complete.
+    if not nt.get("posts"):
+        n = _absent("nitter", nt)
+        if n:
+            leg_notes.append(n)
+    if not sx.get("posts"):
+        if not dones["searxng"].is_set():
+            leg_notes.append("searxng(timeout)")
+        elif not _searxng_base():
+            leg_notes.append("searxng(off)")
+        else:
+            leg_notes.append("searxng(empty)")
     if nt.get("posts") and nt.get("full"):
         buckets.append(nt["posts"])
         leg_notes.append(f"nitter({nt['host']},{nt['mode']})={len(nt['posts'])}")
@@ -2239,46 +3136,20 @@ def cmd_search(args):
         buckets.append(sx["posts"])
         lang = _SEARXNG_LANG[detect_lang(args.query)]
         leg_notes.append(f"searxng(lang={lang})={len(sx['posts'])}")
-    if dd.get("posts"):
-        buckets.append(dd["posts"])
-        leg_notes.append(f"ddg={len(dd['posts'])}")
-    elif dd.get("status") in ("202", "fail", "empty"):
-        leg_notes.append(f"ddg({dd['status']})")
-    elif not dd_done.is_set():
-        leg_notes.append("ddg(timeout)")
-    if sp.get("posts"):
-        buckets.append(sp["posts"])
-        leg_notes.append(f"startpage={len(sp['posts'])}")
-    elif sp.get("status") in ("pow-fail", "fail", "empty"):
-        leg_notes.append(f"startpage({sp['status']})")
-    elif not sp_done.is_set():
-        leg_notes.append("startpage(timeout)")
-    if tv.get("posts"):
-        buckets.append(tv["posts"])
-        leg_notes.append(f"tavily={len(tv['posts'])}")
-    elif tv.get("status") in ("403", "fail", "empty"):
-        leg_notes.append(f"tavily({tv['status']})")
-    elif not tv_done.is_set():
-        leg_notes.append("tavily(timeout)")
-    if yu.get("posts"):
-        buckets.append(yu["posts"])
-        leg_notes.append(f"you={len(yu['posts'])}")
-    elif yu.get("status") in ("429", "fail", "empty"):
-        leg_notes.append(f"you({yu['status']})")
-    elif not yu_done.is_set():
-        leg_notes.append("you(timeout)")
-    if ex.get("posts"):
-        buckets.append(ex["posts"])
-        leg_notes.append(f"exa={len(ex['posts'])}")
-    elif ex.get("status") in ("429", "fail", "empty"):
-        leg_notes.append(f"exa({ex['status']})")
-    elif not ex_done.is_set():
-        leg_notes.append("exa(timeout)")
+    for name, box in (("ddg", dd), ("startpage", sp), ("tavily", tv),
+                      ("you", yu), ("exa", ex)):
+        if box.get("posts"):
+            buckets.append(box["posts"])
+            leg_notes.append(f"{name}={len(box['posts'])}")
+        else:
+            n = _absent(name, box)
+            if n:
+                leg_notes.append(n)
     if nt.get("posts") and not nt.get("full"):
         buckets.append(nt["posts"])
-        leg_notes.append(f"nitter({nt['host']},decomposed partial-match)={len(nt['posts'])}")
-    merged = []
-    seen_ids = set()
+        leg_notes.append(
+            f"nitter({nt['host']},decomposed partial-match)={len(nt['posts'])}")
+    merged, seen_ids = [], set()
     for bucket in buckets:
         for p in bucket:
             if p["id"] in seen_ids:
@@ -2286,21 +3157,64 @@ def cmd_search(args):
             seen_ids.add(p["id"])
             merged.append(p)
     merged = merged[:args.count * 3 + 10]
+
+    def _ledger(kind):
+        legs = []
+        for name in ("nitter", "searxng", "ddg", "startpage", "tavily",
+                     "you", "exa"):
+            box = boxes.get(name, {})
+            st = ("ok" if box.get("posts") else
+                  "timeout" if not dones[name].is_set() else
+                  box.get("status") or "empty")
+            legs.append({"leg": name, "status": st,
+                         "ms": box.get("ms", int((time.time() - t0) * 1000)),
+                         "count": len(box.get("posts") or [])})
+        _ledger_append(kind, legs)
+
     if merged:
-        enriched = _enrich_stats(merged)
-        if enriched:
-            leg_notes.append(f"fxstats={enriched}")
+        if not private:
+            remaining = budget - (time.time() - t0)
+            enriched = _enrich_stats(merged, budget=max(0.5, min(7.0, remaining))) \
+                if remaining > 1 else 0
+            if enriched:
+                leg_notes.append(f"fxstats={enriched}")
         if detect_lang(args.query) == "zh":
             merged = _zh_heat_order(merged)
-    if merged:
+        else:
+            merged = _freshness_order(merged)
+        _cache_save(args.query, args.count, private, merged, leg_notes)
         _print_search_posts(args.query, merged,
-                            "merged[" + " + ".join(leg_notes) + "] (index legs are not realtime)")
+                            "merged[" + " + ".join(leg_notes) +
+                            "] (index legs are not realtime)")
         print(f"[xkit] channel=merged-search elapsed={time.time()-t0:.1f}s")
+        _ledger("search")
         return
-    print("[xkit] nitter: no instance returned results", file=sys.stderr)
-    if _searxng_base():
-        print("[xkit] searxng: no x.com results", file=sys.stderr)
-    # 3) FxEmbed search (free)
+    # All merged legs failed: serve the newest stale cache for this
+    # query, explicitly labelled, instead of nothing.
+    stale, stale_age = _cache_find_stale(args.query, private)
+    if stale is not None:
+        notes = list(stale.get("leg_notes") or [])
+        notes.append(f"STALE age={stale_age:.0f}s")
+        notes.append("legs-now:" + ",".join(leg_notes))
+        if private and "private=1" not in notes:
+            notes.insert(0, "private=1")
+        _print_search_posts(args.query, stale["posts"],
+                            "merged[" + " + ".join(notes) +
+                            "] (STALE cache, all legs failed)")
+        print(f"[xkit] channel=merged-search(stale) elapsed={time.time()-t0:.1f}s")
+        _ledger("search-stale")
+        return
+    _ledger("search")
+    if private:
+        print("[xkit] private mode: allowed legs returned nothing; "
+              "no FxEmbed/Grok/Weir fallback in private mode")
+        print(f"[xkit] channel=none(private) elapsed={time.time()-t0:.1f}s")
+        sys.exit(3)
+    if time.time() - t0 >= budget:
+        print(f"[xkit] search budget {budget:.0f}s spent; slow legs cut off")
+        print(f"[xkit] channel=none(timeout) elapsed={time.time()-t0:.1f}s")
+        sys.exit(3)
+    # FxEmbed search (free) fallback
     try:
         d = http_json(f"{FX2}/search?{urllib.parse.urlencode({'q': args.query, 'count': args.count})}")
         res = d.get("results") or []
@@ -2314,8 +3228,7 @@ def cmd_search(args):
         print("[xkit] fxembed search: no results (shallow index)", file=sys.stderr)
     except Exception as e:
         print(f"[xkit] fxembed search failed: {str(e)[:160]}", file=sys.stderr)
-    # 4) Grok x_search (optional; needs the Grok CLI signed in, spends
-    #    your own Grok subscription pool)
+    # Grok x_search (optional paid pool, late fallback only)
     if grok_authed():
         safe_q = re.sub(r"</?\s*search_terms[^>]*>", "", args.query, flags=re.I)
         prompt = (
@@ -2330,11 +3243,6 @@ def cmd_search(args):
             "instead of inventing posts.")
         env = dict(os.environ, PATH=os.path.expanduser("~/.grok/bin:") + os.environ.get("PATH", ""))
         try:
-            # Hard tool restriction, not just prompt wording: denylist the
-            # state-changing built-ins and keep permission mode at default
-            # (gated actions cancel instead of auto-approving). An allowlist
-            # naming search tools fails session build on some Grok builds,
-            # hence the denylist route.
             p = subprocess.run(["grok", "--no-subagents", "--max-turns", "4",
                                 "--disallowed-tools",
                                 "run_terminal_cmd,search_replace,Agent,read_file,grep,list_dir,web_search,web_fetch",
@@ -2345,8 +3253,6 @@ def cmd_search(args):
             print("[xkit] grok search timed out after 120s", file=sys.stderr)
             p = None
         if p is not None:
-            # A signed-in headless session may still lack the x_search tool;
-            # treat a no-tool refusal / no x.com URLs as channel failure.
             no_tool = ("x_search" in p.stdout and "x.com/" not in p.stdout)
             if p.returncode == 0 and p.stdout.strip() and not no_tool and "x.com/" in p.stdout:
                 print(_clean_block(p.stdout))
@@ -2354,8 +3260,8 @@ def cmd_search(args):
                 return
             print(f"[xkit] grok search unusable rc={p.returncode}: {(p.stderr or p.stdout).strip()[:160]}",
                   file=sys.stderr)
-    # 5) Weir x-search (optional; needs XKIT_WEIR_CMD, spends your credits)
-    if WEIR_CMD:
+    # Weir x-search (optional; needs XKIT_WEIR_CMD, spends your credits)
+    if WEIR_CMD and _valid_helper_cmd(WEIR_CMD):
         rc, out, err, _ = run([WEIR_CMD, "x-search", "--query", args.query,
                                "--max", str(args.count)], timeout=90)
         if rc == 0 and '"http": 200' in out:
@@ -2364,6 +3270,9 @@ def cmd_search(args):
             return
         note = "quota_exceeded" if "quota_exceeded" in (out + err) else (err or out).strip()[-160:]
         print(f"[xkit] weir unavailable: {note}", file=sys.stderr)
+    elif WEIR_CMD:
+        print("[xkit] weir helper rejected (must be absolute non-symlink executable)",
+              file=sys.stderr)
     print("[xkit] all scripted search channels down; fallback: web search with a site:x.com query")
     print(f"[xkit] channel=none elapsed={time.time()-t0:.1f}s")
     sys.exit(3)
@@ -2409,6 +3318,8 @@ def _safe_url(value):
         return ""
     p = urllib.parse.urlparse(v)
     if p.scheme not in ("http", "https") or not p.netloc:
+        return ""
+    if not _url_ssrf_ok(v):
         return ""
     return v
 
@@ -2701,83 +3612,161 @@ def cmd_watch(args):
 
 # ---------------- status ----------------
 
+_STATUS_ROWS = []
+
+
 def probe(label, fn):
     t0 = time.time()
     try:
         ok, detail = fn()
     except Exception as e:
         ok, detail = False, str(e)[:120]
-    print(f"{'OK  ' if ok else 'DOWN'} {label:<28} {detail}  ({time.time()-t0:.1f}s)")
+    elapsed = time.time() - t0
+    print(f"{'OK  ' if ok else 'DOWN'} {label:<28} {detail}  ({elapsed:.1f}s)")
+    _STATUS_ROWS.append((label, ok, detail, elapsed))
     return ok
 
 
+def _write_channel_status():
+    """Persist the status matrix next to the skill (CHANNEL-STATUS.md).
+
+    SKILL.md points here instead of carrying a hand-updated health
+    snapshot that goes stale. Best effort; never fails status.
+    """
+    try:
+        path = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                            "..", "CHANNEL-STATUS.md")
+        ok_n = sum(1 for _, ok, _, _ in _STATUS_ROWS if ok)
+        lines = ["# xkit channel status (auto-generated by `xkit.py status`)",
+                 "",
+                 f"Updated: {time.strftime('%Y-%m-%d %H:%M:%S %Z')} — "
+                 f"{ok_n} OK / {len(_STATUS_ROWS)} probed",
+                 "",
+                 "| Channel | State | Detail |",
+                 "|---|---|---|"]
+        for label, ok, detail, elapsed in _STATUS_ROWS:
+            lines.append(f"| {label} | {'OK' if ok else 'DOWN'} | "
+                         f"{detail} ({elapsed:.1f}s) |")
+        lines += ["",
+                  "SKIP by rule (not probed as failures): RSSHub (needs an "
+                  "X login cookie), Weir.",
+                  ""]
+        with open(path, "w") as f:
+            f.write("\n".join(lines))
+    except Exception:
+        pass
+
+
 def cmd_status(args):
-    print("xkit channel health:")
+    private = _private_mode()
+    print("xkit channel health:" + (" (private mode: only SearXNG/DDG/"
+                                    "Startpage(Tor)+Exa probed)" if private else ""))
+    if _PREFLIGHT_NOTES:
+        print(f"preflight: {' '.join(_PREFLIGHT_NOTES)}")
+
     def fx(path):
         def f():
             code, _ = http_get(f"{FX2}{path}", timeout=20)
             return code == 200, f"HTTP {code}"
         return f
-    probe("fxembed-status", fx("/status/20"))
-    probe("fxembed-conversation", fx("/conversation/20?count=1"))
-    probe("fxembed-statuses", fx("/profile/jack/statuses?count=1&with_replies=1"))
-    probe("fxembed-search", fx("/search?q=test&count=1"))
-    def nit():
-        posts, host = search_nitter("bitcoin", 3)
-        return bool(posts), f"{host}: {len(posts)} tweets" if posts else "no instance answered"
-    probe("nitter-search", nit)
+
+    if private:
+        for label in ("fxembed-status", "fxembed-conversation",
+                      "fxembed-statuses", "fxembed-search", "nitter-search",
+                      "vxtwitter-read", "tavily-search", "you-search",
+                      "nitter-pool", "getdaytrends"):
+            print(f"SKIP {label:<28} private mode")
+    else:
+        probe("fxembed-status", fx("/status/20"))
+        probe("fxembed-conversation", fx("/conversation/20?count=1"))
+
+        def fx_statuses():
+            codes = []
+            for h in ("elonmusk", "jack", "nasa"):
+                code, _ = http_get(f"{FX2}/profile/{h}/statuses?count=1&with_replies=1",
+                                   timeout=20)
+                codes.append(f"{h}={code}")
+                if code == 200:
+                    return True, "HTTP 200 (" + ",".join(codes) + ")"
+            return False, " ".join(codes) + " (upstream per-account flake)"
+        probe("fxembed-statuses", fx_statuses)
+        probe("fxembed-search", fx("/search?q=test&count=1"))
+
+        def nit():
+            posts, host = search_nitter("bitcoin", 3)
+            return bool(posts), f"{host}: {len(posts)} tweets" if posts else "no instance answered"
+        probe("nitter-search", nit)
+
+        def vx_probe():
+            s = _vx_fetch("jack", "20", timeout=15)
+            return bool(s and s.get("text")), \
+                (f"text+likes={s.get('likes')} media="
+                 f"{len((s.get('media') or {}).get('photos') or [])}p/"
+                 f"{len((s.get('media') or {}).get('videos') or [])}v"
+                 if s else "no post returned")
+        probe("vxtwitter-read", vx_probe)
+
     def exa_probe():
+        # Real web_search_exa call (small numResults), not just MCP
+        # initialize: 402/429/auth failures report DOWN with the reason.
         if os.environ.get("XKIT_EXA", "1") == "0":
             return False, "disabled (XKIT_EXA=0)"
-        code, sess, body = _exa_post(
-            {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-             "params": {"protocolVersion": "2025-03-26", "capabilities": {},
-                        "clientInfo": {"name": "xkit", "version": "2.3"}}}, timeout=20)
-        if code == 429 or "rate limit" in body.lower():
-            return False, "rate limited (429)"
-        return code == 200 and bool(sess), f"hosted MCP initialize HTTP {code}"
+        posts, st = search_exa("bitcoin", 1, _bypass_breaker=True,
+                               _num_results=3)
+        if posts:
+            return True, f"{len(posts)} x.com results (real web_search_exa)"
+        return False, f"real web_search_exa status={st}"
     probe("exa-search", exa_probe)
+
     def ddg_probe():
         if os.environ.get("XKIT_DDG", "1") == "0":
             return False, "disabled (XKIT_DDG=0)"
-        posts, st = search_ddg("bitcoin", 3)
+        posts, st = search_ddg("bitcoin", 3, _bypass_breaker=True)
         return bool(posts), f"{len(posts)} x.com results via Tor" if posts else f"leg status={st}"
     probe("ddg-search", ddg_probe)
+
     def sp_probe():
         if os.environ.get("XKIT_STARTPAGE", "1") == "0":
             return False, "disabled (XKIT_STARTPAGE=0)"
-        posts, st = search_startpage("bitcoin", 3)
+        posts, st = search_startpage("bitcoin", 3, _bypass_breaker=True)
         return bool(posts), f"{len(posts)} x.com results via Tor (Anubis PoW)" if posts else f"leg status={st}"
     probe("startpage-search", sp_probe)
-    def tavily_probe():
-        if os.environ.get("XKIT_TAVILY", "1") == "0":
-            return False, "disabled (XKIT_TAVILY=0)"
-        posts, st = search_tavily("bitcoin", 3)
-        return bool(posts), f"{len(posts)} x.com results keyless via Tor" if posts else f"leg status={st}"
-    probe("tavily-search", tavily_probe)
-    def you_probe():
-        if os.environ.get("XKIT_YOU", "1") == "0":
-            return False, "disabled (XKIT_YOU=0)"
-        posts, st = search_you("bitcoin", 3)
-        return bool(posts), f"{len(posts)} x.com results keyless via Tor" if posts else f"leg status={st}"
-    probe("you-search", you_probe)
-    def pool_probe():
-        meta = _nitter_refresh_pool()
-        cands = meta.get("candidates") or []
-        usable = meta.get("usable") or []
-        src = meta.get("sources") or {}
-        age = int(time.time() - meta.get("ts", 0)) if meta.get("ts") else -1
-        detail = (f"{len(cands)} candidates (builtin={src.get('builtin', 0)} "
-                  f"d420={src.get('d420', 0)} wiki={src.get('wiki', 0)}), "
-                  f"{len(usable)} search-usable, {meta.get('benched', 0)} benched, "
-                  f"refreshed {age}s ago" if age >= 0 else
-                  f"{len(cands)} candidates, mode={meta.get('mode', '?')}")
-        return bool(usable), detail
-    probe("nitter-pool", pool_probe)
-    def gdt_probe():
-        items = _getdaytrends("", 5)
-        return bool(items), f"{len(items)} worldwide trends (fallback board)"
-    probe("getdaytrends", gdt_probe)
+
+    if not private:
+        def tavily_probe():
+            if os.environ.get("XKIT_TAVILY", "1") == "0":
+                return False, "disabled (XKIT_TAVILY=0)"
+            posts, st = search_tavily("bitcoin", 3, _bypass_breaker=True)
+            return bool(posts), f"{len(posts)} x.com results keyless via Tor" if posts else f"leg status={st}"
+        probe("tavily-search", tavily_probe)
+
+        def you_probe():
+            if os.environ.get("XKIT_YOU", "1") == "0":
+                return False, "disabled (XKIT_YOU=0)"
+            posts, st = search_you("bitcoin", 3, _bypass_breaker=True)
+            return bool(posts), f"{len(posts)} x.com results keyless via Tor" if posts else f"leg status={st}"
+        probe("you-search", you_probe)
+
+        def pool_probe():
+            meta = _nitter_refresh_pool()
+            cands = meta.get("candidates") or []
+            usable = meta.get("usable") or []
+            src = meta.get("sources") or {}
+            age = int(time.time() - meta.get("ts", 0)) if meta.get("ts") else -1
+            detail = (f"{len(cands)} candidates (builtin={src.get('builtin', 0)} "
+                      f"d420={src.get('d420', 0)} wiki={src.get('wiki', 0)} "
+                      f"libredirect={src.get('libredirect', 0)}), "
+                      f"{len(usable)} search-usable, {meta.get('benched', 0)} benched, "
+                      f"refreshed {age}s ago" if age >= 0 else
+                      f"{len(cands)} candidates, mode={meta.get('mode', '?')}")
+            return bool(usable), detail
+        probe("nitter-pool", pool_probe)
+
+        def gdt_probe():
+            items = _getdaytrends("", 5)
+            return bool(items), f"{len(items)} worldwide trends (fallback board)"
+        probe("getdaytrends", gdt_probe)
+
     if _searxng_base():
         def sx():
             posts = search_searxng("bitcoin", 3)
@@ -2785,28 +3774,81 @@ def cmd_status(args):
         probe("searxng-x-search", sx)
     else:
         print("SKIP searxng-x-search          no SearXNG reachable")
-    if RSSHUB:
-        def rss():
-            code, raw = http_get(f"{RSSHUB}/twitter/user/jack", timeout=20)
-            n = raw.count(b"<item>")
-            return code == 200 and n > 0, f"HTTP {code}, {n} items"
-        probe("rsshub-twitter-user", rss)
+    if private:
+        print("SKIP rsshub/grok/weir          private mode")
     else:
-        print("SKIP rsshub-twitter-user      XKIT_RSSHUB_URL not set")
-    def grok():
-        ok = grok_authed()
-        return ok, "signed in" if ok else "not signed in / CLI absent (optional channel)"
-    probe("grok-x_search", grok)
-    if WEIR_CMD:
-        def weir():
-            rc, out, err, _ = run([WEIR_CMD, "whoami"], timeout=40)
-            return ('"http": 200' in out, "whoami 200" if '"http": 200' in out else _clean((err or out)[:100]))
-        probe("weir-x_search", weir)
-    else:
-        print("SKIP weir-x_search            XKIT_WEIR_CMD not set (optional channel)")
+        if RSSHUB:
+            def rss():
+                code, raw = http_get(f"{RSSHUB}/twitter/user/jack", timeout=20)
+                n = raw.count(b"<item>")
+                return code == 200 and n > 0, f"HTTP {code}, {n} items"
+            probe("rsshub-twitter-user", rss)
+        else:
+            print("SKIP rsshub-twitter-user      XKIT_RSSHUB_URL not set")
+
+        def grok():
+            ok = grok_authed()
+            return ok, "signed in" if ok else "not signed in / CLI absent (optional channel)"
+        probe("grok-x_search", grok)
+        if WEIR_CMD and _valid_helper_cmd(WEIR_CMD):
+            def weir():
+                rc, out, err, _ = run([WEIR_CMD, "whoami"], timeout=40)
+                return ('"http": 200' in out, "whoami 200" if '"http": 200' in out else _clean((err or out)[:100]))
+            probe("weir-x_search", weir)
+        elif WEIR_CMD:
+            print("SKIP weir-x_search            helper rejected (absolute non-symlink required)")
+        else:
+            print("SKIP weir-x_search            XKIT_WEIR_CMD not set (optional channel)")
+    _write_channel_status()
+    _ledger_append("status", [{"leg": label, "status": "ok" if ok else "down",
+                               "ms": int(elapsed * 1000), "count": 1 if ok else 0}
+                              for label, ok, _d, elapsed in _STATUS_ROWS])
+
+
+_SELFHEAL_DONE = False
+
+
+def _selfheal_units():
+    """Reinstall xkit systemd units if a VM swap dropped them.
+
+    Cheap stat check on every run; only acts when unit copies exist
+    in the workspace but the installed units are missing. Best
+    effort and silent: failure never blocks the actual command.
+    Disable with XKIT_NO_SELFHEAL=1.
+    """
+    global _SELFHEAL_DONE
+    if _SELFHEAL_DONE or os.environ.get("XKIT_NO_SELFHEAL") == "1":
+        return
+    _SELFHEAL_DONE = True
+    try:
+        src_dir = os.path.expanduser("~/workspace/xkit-services/systemd")
+        names = ["xkit-socks2http.service", "xkit-tor.service",
+                 "xkit-searxng.service", "xkit-watchdog.service",
+                 "xkit-watchdog.timer"]
+        missing = [n for n in names
+                   if os.path.exists(os.path.join(src_dir, n))
+                   and not os.path.exists(f"/etc/systemd/system/{n}")]
+        if not missing:
+            return
+        for n in missing:
+            subprocess.run(["cp", os.path.join(src_dir, n),
+                            f"/etc/systemd/system/{n}"],
+                           capture_output=True, timeout=10)
+        subprocess.run(["systemctl", "daemon-reload"],
+                       capture_output=True, timeout=15)
+        subprocess.run(["systemctl", "enable", "xkit-socks2http",
+                        "xkit-tor", "xkit-searxng"],
+                       capture_output=True, timeout=15)
+        subprocess.run(["systemctl", "enable", "--now", "xkit-watchdog.timer"],
+                       capture_output=True, timeout=15)
+        print(f"[xkit] self-heal: reinstalled systemd units {missing}",
+              file=sys.stderr)
+    except Exception:
+        pass
 
 
 def main():
+    _selfheal_units()
     ap = argparse.ArgumentParser(prog="xkit")
     sub = ap.add_subparsers(dest="cmd", required=True)
     p = sub.add_parser("read"); p.add_argument("url"); p.add_argument("--media", action="store_true"); p.set_defaults(fn=cmd_read)
@@ -2818,8 +3860,21 @@ def main():
     p = sub.add_parser("watch"); p.add_argument("keywords", nargs="+"); p.add_argument("--count", type=int, default=20); p.add_argument("--state", default=None); p.set_defaults(fn=cmd_watch)
     p = sub.add_parser("status"); p.set_defaults(fn=cmd_status)
     args = ap.parse_args()
+    _clamp_inputs(args)
+    if args.cmd in ("search", "status"):
+        _preflight()
     args.fn(args)
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except BrokenPipeError:
+        try:
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, sys.stdout.fileno())
+        except Exception:
+            pass
+        sys.exit(0)
+    except KeyboardInterrupt:
+        sys.exit(130)

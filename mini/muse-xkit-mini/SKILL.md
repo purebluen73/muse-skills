@@ -35,7 +35,7 @@ Each command prints `[xkit] channel=... elapsed=...` at the end — report which
 
 | Capability | Chain (try in order, fall through on failure) |
 |---|---|
-| read | FxEmbed v2 status → FxEmbed v1 → browser fallback |
+| read | FxEmbed v2 status → FxEmbed v1 → xpost CLI backend → VxTwitter (api.vxtwitter.com) → Nitter status-page scrape → browser fallback |
 | comments | FxEmbed /2/conversation (cursor pagination) → browser fallback |
 | scrape | FxEmbed statuses (with_replies=1, paginated) → optional RSSHub → report the failure clearly |
 | search | Seven legs merged in parallel: Nitter public instances (true X search) ∥ local SearXNG site:x.com ∥ DuckDuckGo html via Tor ∥ Startpage via Tor ∥ Tavily keyless API ∥ You.com free MCP ∥ Exa hosted MCP; then FxEmbed search → optional Grok x_search → optional Weir → web search fallback |
@@ -53,12 +53,16 @@ Each command prints `[xkit] channel=... elapsed=...` at the end — report which
 - `XKIT_TOR_PROXY` — SOCKS5 proxy for one retry when a direct fetch fails.
 - `XKIT_NITTER_HOSTS` — pin a Nitter instance list (disables pool auto-refresh); `XKIT_NITTER_REFRESH=0` disables refresh.
 - `XKIT_STATE` — trends/watch state file (default `~/.xkit_state.json`).
-- `XKIT_WEIR_CMD` / `XKIT_SYNDICATION_CMD` — self-provided paid/helper channels.
+- `XKIT_WEIR_CMD` / `XKIT_SYNDICATION_CMD` — self-provided paid/helper channels (absolute path, no symlink).
+- Hardening switches (2026-12-15): `XKIT_PRIVATE=1` privacy mode (search only via Tor legs + Exa), `XKIT_SEARCH_BUDGET` total search budget in seconds (default 50), `XKIT_CACHE=0` disables the 5-minute search cache + stale fallback, `XKIT_HARDENING=0` disables per-leg circuit breakers + cache, `XKIT_TOR_GATE=0` disables the Tor liveness handshake gate, `XKIT_PREFLIGHT=0` disables Tor/SearXNG preflight auto-start.
 
-## Channel facts (verified 2026-12-12 on the Muse side)
+Search hardening built in: per-leg circuit breakers with escalating cooldown, absent-leg annotation in merged results, freshness ordering, Tor per-leg circuit isolation with retry on 403/429, Nitter pool from three sources with persisted health scores. `status` auto-writes `CHANNEL-STATUS.md` next to the skill — trust its timestamp over any hand-written snapshot. After changing xkit, run the smoke test (`scripts/smoke_test.py`: read/comments/search/trends, one real request each) and the offline tests (`scripts/test_xkit_offline.py`, 20 tests, no network).
 
-- FxEmbed statuses need `with_replies=1`; FxEmbed search is flaky (503 "API limitations" at times).
-- Nitter public instances are the true X search leg, but the upstream project was archived 2026-10-09 and community instances flip month to month — treat it as a temporary channel. The pool self-refreshes.
+## Channel facts (verified 2026-12-15 on the Muse side)
+
+- FxEmbed statuses need `with_replies=1` and are flaky per account upstream; FxEmbed search is down at times (503 "API limitations", verified 2026-12-15) — it sits late in the chain.
+- Nitter public instances are the true X search leg, but the upstream project was archived 2026-10-09 and community instances flip month to month — treat it as a temporary channel. The pool self-refreshes from three sources with health scores; on 2026-12-15 only 1 of ~20 candidates was search-usable. The other six search legs carry the merge when Nitter is thin, and absent legs are named in the output.
+- RSSHub is optional and not wired into xkit: its Twitter routes need an X login cookie, which conflicts with the no-login rule. A local RSSHub is fine for no-login routes of other sites (Weibo hot list, Bilibili, GitHub, news) — just do not enable its Twitter routes or set `XKIT_RSSHUB_URL` for X reading.
 - X guest-token search is dead (search endpoints 404); not a channel.
 - Search results are index-based, not realtime — results may be days old. Say so when it matters.
 - Do NOT enable the Grok or Weir channels — Grok would burn the user's Grok subscription, Weir needs paid credits. The free chain is the default and does not depend on them.

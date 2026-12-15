@@ -28,7 +28,7 @@ python3 scripts/xkit.py watch <关键词...> [--count 20]           # 关键词�
 
 | 能力 | 通道链（按顺序试，失败落下一条） |
 |---|---|
-| read 读帖 | FxEmbed v2 status → FxEmbed v1 → 可选 syndication 助手 → 浏览器兜底 |
+| read 读帖 | FxEmbed v2 status → FxEmbed v1 → xpost 后端 → VxTwitter → Nitter 状态页 → 可选 syndication 助手 → 浏览器兜底 |
 | comments 读评论 | FxEmbed /2/conversation（cursor 分页）→ 浏览器兜底 |
 | scrape 扒时间线 | FxEmbed statuses（with_replies=1，分页）→ 可选 RSSHub → 报错说清 |
 | search 搜索 | 七腿并行合并（v2.4，中文专项见下）：Nitter 公开实例（真 X 搜索）∥ 本地 SearXNG site:x.com ∥ DuckDuckGo html 直连 site:x.com（经 Tor）∥ Startpage 直连 site:x.com（经 Tor，Anubis PoW 本地解）∥ Tavily 免 Key 搜索 API（keyless 头）∥ You.com 免 Key MCP 搜索（/mcp/free）∥ Exa 托管 MCP 语义索引腿；按优先级桶 [Nitter 全词命中] > [SearXNG] > [DDG] > [Startpage] > [Tavily] > [You] > [Exa] > [Nitter 部分命中] 合并去重，上限 3*count+10 → FxEmbed search → 可选 Grok x_search → 可选 Weir → 网页搜索兜底。Nitter 腿带池子自刷新+健康探针+缓存+查询分解+分页；SearXNG 腿自动发现本地实例（可自启）、查询语言自动检测（中/英/日/韩/西实测全通）；DDG、Startpage、Tavily、You、Exa 五腿零配置可用（见下） |
@@ -108,6 +108,10 @@ python3 scripts/xkit.py read https://x.com/jack/status/20
 
 Grok 通道自动探测：本机装了 Grok CLI 且已登录时才启用，耗你自己的 Grok 订阅池。
 
+## 加固层（2026-12-15 外部方案增量）
+
+Tor 假活握手门（四条 Tor 腿请求前 SOCKS5 握手，假活跳腿标注 tor-down）、search/status 入口预检拉起 Tor/SearXNG（flock 防双启动）、DDG/Startpage/Tavily/You/Exa 全腿熔断（硬失败连 3 次冷却 5→15→60 分钟、空结果连 3 次冷却 5 分钟）、搜索总预算 50 秒+够量提前返回、5 分钟搜索缓存+全腿失败 stale 降级、VxTwitter 第四读帖源、Exa 真实探针（401/402/403/429 如实报）、隐私模式 `XKIT_PRIVATE=1`（只走 SearXNG/DDG/Startpage(Tor)+Exa）、健康账本 JSONL、离线单元测试 `scripts/test_xkit_offline.py`。开关：`XKIT_PREFLIGHT=0`、`XKIT_CACHE=0`、`XKIT_HARDENING=0`、`XKIT_SEARCH_BUDGET`。SearXNG 引擎经本机矩阵实测精简为 duckduckgo/mojeek/bing（内含 startpage/yahoo 引擎解析错误 0 结果，与直连腿是两回事）。
+
 ## 通道事实（2026-12-11 实测）
 
 - **FxEmbed** statuses 必须带 `with_replies=1`，不带上游 404；偶有瞬时 404，xkit 已加一次重试。FxEmbed search 上游曾 503「API limitations」，时好时坏，排在免费链第三位。
@@ -136,6 +140,7 @@ Grok 通道自动探测：本机装了 Grok CLI 且已登录时才启用，耗�
 - 响应体 5MB 上限 + 全程时限（子进程抓取，慢滴响应会被杀掉）。
 - 服务器返回的字段全部净化：帖子正文与通道透传输出用 `<untrusted_post>` 标记为不可信数据，标记本身防逃逸；账号名、帖子 ID、媒体与结果 URL 均按格式校验后才打印。
 - Grok 搜索通道：查询词定界为字面文本，Grok 会话以工具黑名单（禁 shell/改文件/读文件/网页抓取等）+ 默认权限模式运行。残余风险：黑名单无法覆盖 Grok CLI 未来新增的工具，若你的 Grok 会话挂了 MCP 工具，注入的查询理论上可能触及未列名工具——介意的话不要启用 Grok 通道（默认免费链不依赖它）。
+- 密钥不进 argv：Exa/Tavily 的鉴权头经 curl stdin 配置传递；辅助命令（Weir/syndication/xpost/启动脚本）须绝对路径且非符号链接；count/pages/query 有上限钳制；Nitter 池拒绝 .local/.internal/.lan 与 IP 字面主机；SSRF 私网 URL 拒绝（loopback 自配服务除外，DNS rebinding 为已知残余）。
 - trends/hot/watch 通道：目标主机写死（api.fxtwitter.com、trends24.in、newsnow.busiyi.world），region/platform 参数走白名单/格式校验，返回的标题、链接、数字全部净化与格式校验后才打印；状态文件只存趋势名与计数，原子写（临时文件+替换），损坏自动降级为空状态。
 
 ## 许可证
