@@ -3820,6 +3820,19 @@ def _selfheal_units():
     if _SELFHEAL_DONE or os.environ.get("XKIT_NO_SELFHEAL") == "1":
         return
     _SELFHEAL_DONE = True
+    # RSSHub has no self-heal trigger of its own that survives a VM
+    # swap (its timer dies with the units); piggyback on this check,
+    # which runs in a shell that has the egress proxy env. Detached
+    # and best-effort: never blocks or breaks the xkit command.
+    try:
+        ensure = os.path.expanduser("~/workspace/rsshub/ensure-rsshub.sh")
+        if os.path.exists(ensure):
+            subprocess.Popen(["bash", ensure],
+                             stdout=subprocess.DEVNULL,
+                             stderr=subprocess.DEVNULL,
+                             start_new_session=True)
+    except Exception:
+        pass
     try:
         src_dir = os.path.expanduser("~/workspace/xkit-services/systemd")
         names = ["xkit-socks2http.service", "xkit-tor.service",
