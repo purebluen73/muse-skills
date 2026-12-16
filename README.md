@@ -85,8 +85,12 @@ The same skills adapted for a Mac mini running Paseo agents (or any local agent 
 | `mini/nodriver-mini` | nodriver |
 | `mini/home-egress-mini` | home-egress (whole skill folder, CLI included) |
 | `mini/no-vps-mini` | no-vps |
+| `mini/x-post-mini` | x-post — post/reply on X through the logged-in ego lite session (whole skill folder, scripts included; upstream terryso/ego-skills, MIT) |
+| `mini/xiaohongshu-ego-mini` | xiaohongshu-ego — publish Xiaohongshu notes (video or image-text) through ego lite (whole skill folder, scripts included; upstream terryso/ego-skills, MIT) |
 
 Note: the X mini versions assume the ego browser is logged in to your X account. Make sure your own account is logged in before using that route.
+
+`x-post-mini` and `xiaohongshu-ego-mini` are vendored as-is from [terryso/ego-skills](https://github.com/terryso/ego-skills) (MIT, LICENSE in each folder) — they have no `skills/` counterpart because they are local-agent skills, not Muse skills. Install by copying the whole folder to `~/.agents/skills/x-post/` / `~/.agents/skills/xiaohongshu-ego/`. Prerequisites: ego lite installed, `ego-browser` on PATH, and your X / Xiaohongshu account already logged in inside ego. Both are draft-first by design: nothing is sent or uploaded without `--yes`, and `--yes` only after the user has reviewed and confirmed the draft. Unlike the read-only X skills above, these two publish as you — keep the confirmation step.
 
 ## Accounts: what needs registration
 
