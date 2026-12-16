@@ -1,0 +1,5 @@
+name: "cf-borrowed-exit"
+title: "Screen PROXYIP landing pools and deploy a CF borrowed-exit door"
+description: "Screen public PROXYIP landing pools for consumer-ISP residential candidates (metadata-first, whitelist-gated, masked output) and deploy a one-shot Cloudflare Pages Worker borrowed-exit door for Cloudflare-fronted targets, with honest Residential/Datacentre/Unverified classification."
+category: "Work and knowledge"
+include_in_prompt: true

@@ -16,6 +16,7 @@ A collection of Muse skills (and the connectors some of them need), so another M
 | `skills/nodriver` | Python async browser automation (undetected-chromedriver successor, direct CDP) | Upstream repo (see the skill) |
 | `skills/home-egress` | Verify residential exit IPs (purity, drift ledger), audit OpenVPN configs, manage URnetwork hosted proxies and VPN Gate deployment modes | Nothing extra — CLI is inside the skill (`scripts/egress.py`, Python stdlib only); URnetwork features need your own URnetwork account. Upstream: 0xkaka/home-egress-skill (MIT, LICENSE included) |
 | `skills/no-vps` | Volunteer home-broadband exit with no VPS and no subscription: decode a VPN Gate volunteer's OpenVPN profile from the official list, import it into the phone/computer OpenVPN client, connect directly, measure the exit, swap backups on mismatch | Nothing extra — no account, no server; upstream repo (see the skill). Upstream author states the no-VPS path is untested end to end |
+| `skills/cf-borrowed-exit` | Borrowed residential-looking exit for Cloudflare-fronted targets: screen public PROXYIP landing pools metadata-first (consumer-ISP ASN whitelist, flag-clear is not residential, masked candidate output, no dialling by default), then a one-shot Cloudflare Pages Worker door on `pages.dev` with CF-target vs non-CF-target contrast verification and Residential/Datacentre/Unverified labelling. Original skill; mechanism concept from @404jsh's 2026-12-15/16 posts (linked pack has no LICENSE, nothing copied). Pool screening measured 2026-12-16; door deployment not yet done by the author | Your own Cloudflare account + pool sources you supply in a private config (none ship in the skill); screening CLI is inside the skill (`scripts/screen.py`, Python stdlib only, offline tests included) |
 
 ## Tutorial: muse-xkit (final hardened build)
 
@@ -85,6 +86,7 @@ The same skills adapted for a Mac mini running Paseo agents (or any local agent 
 | `mini/nodriver-mini` | nodriver |
 | `mini/home-egress-mini` | home-egress (whole skill folder, CLI included) |
 | `mini/no-vps-mini` | no-vps |
+| `mini/cf-borrowed-exit-mini` | cf-borrowed-exit (self-contained; screening runtime on the VPS under `~/proxyip-screen/` or `/root/proxyip-screen/`, private config `0600`) |
 | `mini/x-post-mini` | x-post — post/reply on X through the logged-in ego lite session (whole skill folder, scripts included; upstream terryso/ego-skills, MIT) |
 | `mini/xiaohongshu-ego-mini` | xiaohongshu-ego — publish Xiaohongshu notes (video or image-text) through ego lite (whole skill folder, scripts included; upstream terryso/ego-skills, MIT) |
 
@@ -116,6 +118,7 @@ Not registered, not deployed:
 
 - **Unikraft Cloud** and **E2B** — `cloud-exit` is a skill document only; the author never registered or deployed on either platform. These platforms may not accept muse.ai email addresses for registration; that is unverified.
 - **Grok** and **Weir** — the optional `muse-xkit` channels stay off by rule; never registered or enabled.
+- **Cloudflare** (for `cf-borrowed-exit`) — bring your own account; the author has screened landing pools (2026-12-16) but has **not** deployed a borrowed-exit door yet, so the deployment half is a documented procedure, not verified experience. Pool sources are likewise bring-your-own: no real pool hostname, list URL, or candidate address ships in the skill, only a placeholder private-config template. Screening itself needs no account.
 
 Whether to register URnetwork or Exa accounts is up to whoever installs this. Red lines either way: X access stays read-only with no login and no cookie export; do not enable the Grok/Weir channels; do not enable the `.mcp.json` in `home-egress`.
 

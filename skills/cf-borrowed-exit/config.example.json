@@ -1,0 +1,34 @@
+{
+    "_comment": "Private operator config template. Copy outside any repo (VPS: ~/proxyip-screen/config.json or /root/proxyip-screen/config.json), chmod 600, and fill in pool sources you supply yourself. This template contains no real pool hostname, list URL, or candidate address. Never commit the filled copy.",
+    "cache_file": "meta-cache.json",
+    "consumer_keywords": {
+        "PH": [],
+        "TR": [],
+        "TW": []
+    },
+    "dns_pools": [
+        {
+            "country_hint": "TW",
+            "host": "proxyip.tw.example.invalid",
+            "queries": 10
+        },
+        {
+            "country_hint": "PH",
+            "host": "proxyip.ph.example.invalid",
+            "queries": 10
+        },
+        {
+            "country_hint": "TR",
+            "host": "proxyip.tr.example.invalid",
+            "queries": 10
+        }
+    ],
+    "list_urls": [
+        "https://pool-list.example.invalid/all.txt"
+    ],
+    "targets": [
+        "TW",
+        "PH",
+        "TR"
+    ]
+}
