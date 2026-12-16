@@ -5,7 +5,7 @@ description: Read X (Twitter) without an API key or account cookies — read pos
 
 # muse-xkit — X 工具箱 (mini version)
 
-Mini version of the muse-xkit skill (Jonnyhlkw/muse-xkit, MIT). Free, login-free X toolkit. One CLI, eight commands; every capability sits on a fallback chain of public channels, so when one channel dies the next one takes over. A `status` command probes every channel at once. Python 3 standard library only — no dependencies.
+Mini version of the muse-xkit skill (Jonnyhlkw/muse-xkit, MIT). Free, login-free X toolkit. One CLI, fifteen commands (upstream, verified 2026-12-16); every capability sits on a fallback chain of public channels, so when one channel dies the next one takes over. A `status` command probes every channel at once. Python 3 standard library only — no dependencies.
 
 Note: this repo failed an execution-risk check on the Muse side on 2026-12-12; the user explicitly confirmed installation there. The same code runs on the mini — the user has already accepted that risk for this repo. Do not install any other repo that fails the check without asking first.
 
@@ -16,7 +16,7 @@ git clone https://github.com/Jonnyhlkw/muse-xkit.git ~/x-tools/muse-xkit
 python3 ~/x-tools/muse-xkit/scripts/xkit.py status   # check channel health first
 ```
 
-## Eight commands
+## Fifteen commands
 
 ```bash
 python3 ~/x-tools/muse-xkit/scripts/xkit.py status                                  # channel health matrix
@@ -27,7 +27,16 @@ python3 ~/x-tools/muse-xkit/scripts/xkit.py search "<keyword>" [--count 10]     
 python3 ~/x-tools/muse-xkit/scripts/xkit.py trends [--region japan] [--count 20]    # X trends with rank changes
 python3 ~/x-tools/muse-xkit/scripts/xkit.py hot [weibo|zhihu|douyin|...]            # Chinese-platform hot lists
 python3 ~/x-tools/muse-xkit/scripts/xkit.py watch <keyword...> [--count 20]           # keyword velocity tracking
+python3 ~/x-tools/muse-xkit/scripts/xkit.py user <handle>                               # account profile
+python3 ~/x-tools/muse-xkit/scripts/xkit.py followers <handle> [--count 20]             # follower list
+python3 ~/x-tools/muse-xkit/scripts/xkit.py following <handle> [--count 20]             # following list
+python3 ~/x-tools/muse-xkit/scripts/xkit.py batch <file|-> [--delay 0.5]                # batch-read posts (one link per line)
+python3 ~/x-tools/muse-xkit/scripts/xkit.py thread <link> [--count 50]                  # author's full thread
+python3 ~/x-tools/muse-xkit/scripts/xkit.py media <link|handle> [--download dir]        # list post/account media
+python3 ~/x-tools/muse-xkit/scripts/xkit.py search-users "<keyword>" [--count 10]       # search accounts
 ```
+
+Upstream layout note (2026-12-16): upstream keeps its offline tests in `tests/` (run them from the clone root, e.g. `python3 -m unittest discover tests`) and also ships an MCP form (`mcp/server.py`, 15 tools). The hardened Muse-side fork documented in this repo's `skills/muse-xkit` instead carries `scripts/smoke_test.py` + `scripts/test_xkit_offline.py` and the eight core commands above the line — do not look for those script paths in an upstream clone.
 
 Each command prints `[xkit] channel=... elapsed=...` at the end — report which channel actually served the request.
 
@@ -56,7 +65,7 @@ Each command prints `[xkit] channel=... elapsed=...` at the end — report which
 - `XKIT_WEIR_CMD` / `XKIT_SYNDICATION_CMD` — self-provided paid/helper channels (absolute path, no symlink).
 - Hardening switches (2026-12-15): `XKIT_PRIVATE=1` privacy mode (search only via Tor legs + Exa), `XKIT_SEARCH_BUDGET` total search budget in seconds (default 50), `XKIT_CACHE=0` disables the 5-minute search cache + stale fallback, `XKIT_HARDENING=0` disables per-leg circuit breakers + cache, `XKIT_TOR_GATE=0` disables the Tor liveness handshake gate, `XKIT_PREFLIGHT=0` disables Tor/SearXNG preflight auto-start.
 
-Search hardening built in: per-leg circuit breakers with escalating cooldown, absent-leg annotation in merged results, freshness ordering, Tor per-leg circuit isolation with retry on 403/429, Nitter pool from three sources with persisted health scores. `status` auto-writes `CHANNEL-STATUS.md` next to the skill — trust its timestamp over any hand-written snapshot. After changing xkit, run the smoke test (`scripts/smoke_test.py`: read/comments/search/trends, one real request each) and the offline tests (`scripts/test_xkit_offline.py`, 20 tests, no network).
+Search hardening built in: per-leg circuit breakers with escalating cooldown, absent-leg annotation in merged results, freshness ordering, Tor per-leg circuit isolation with retry on 403/429, Nitter pool from three sources with persisted health scores. `status` auto-writes `CHANNEL-STATUS.md` next to the skill — trust its timestamp over any hand-written snapshot. After changing xkit, run the offline tests (upstream: `tests/`; hardened fork: `scripts/test_xkit_offline.py`, no network) plus one real request each for read/comments/search/trends as a smoke check (hardened fork: `scripts/smoke_test.py`).
 
 ## Channel facts (verified 2026-12-15 on the Muse side)
 
