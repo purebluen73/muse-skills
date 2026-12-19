@@ -1,6 +1,6 @@
 ---
 name: camoufox
-description: "Anti-detect Firefox fork (now renamed Camoucat upstream) with engine-level C++ fingerprint spoofing, driven via Playwright API from Python/Node. Use as the strong fallback when Patchright/Chromium routes still get bot-walled by Cloudflare Turnstile or fingerprint checks, paired with a residential exit. Heavy download (~2.5 GB); not a replacement for Muse's own browser."
+description: "Anti-detect Firefox fork (now renamed Camoucat upstream) with engine-level C++ fingerprint spoofing, driven via Playwright API from Python/Node. Verified 2026-12-19 as the ONLY working anti-bot browser route in the Muse cloud VM (patchright/nodriver are blocked there by Chromium download policy + sandbox network isolation); pair with a residential exit for Turnstile/fingerprint walls. Heavy download (~2.5 GB); not a replacement for Muse's own browser."
 ---
 
 # Camoufox (now Camoucat) — engine-level anti-detect Firefox
@@ -13,7 +13,7 @@ description: "Anti-detect Firefox fork (now renamed Camoucat upstream) with engi
 
 ## When to use
 
-- Second fallback in the local-turnstile-route ladder, when Chromium routes (patchright, stock Playwright) still fail fingerprint/Turnstile checks.
+- First (and only verified) rung in the Muse cloud VM: patchright/nodriver cannot run there (Chromium download policy-blocked, sandbox Chromium network-isolated, nodriver DevTools port sealed — tested 2026-12-19). On local machines it is the strong fallback when Chromium routes fail.
 - Scraping/agent tasks needing internally consistent device identity reported from C++ (canvas, WebGL, fonts, screen) rather than JS injection.
 
 ## Key facts

@@ -1,6 +1,6 @@
 ---
 name: patchright
-description: "Stealth Playwright drop-in replacement (Chromium only) that patches CDP Runtime.enable/Console.enable leaks, command-flag leaks and closed shadow roots. Use when a Python/Node script or local agent needs Playwright automation/scraping on sites with Cloudflare Turnstile or other anti-bot walls, especially as the default browser in the local-turnstile-route playbook. Not a replacement for Muse's own browser."
+description: "Stealth Playwright drop-in replacement (Chromium only) that patches CDP Runtime.enable/Console.enable leaks, command-flag leaks and closed shadow roots. Use when a Python/Node script or local agent needs Playwright automation/scraping on sites with Cloudflare Turnstile or other anti-bot walls, NOTE: blocked in the Muse cloud VM (tested 2026-12-19 — Chromium download policy-blocked, sandbox Chromium network-isolated; not verified working there, camoufox is the only verified route in that environment). Local machines only. Not a replacement for Muse's own browser."
 ---
 
 # Patchright — stealth Playwright (Chromium)
@@ -13,7 +13,7 @@ description: "Stealth Playwright drop-in replacement (Chromium only) that patche
 
 ## When to use
 
-- Default browser choice for the local-turnstile-route playbook (headful local browser + own residential exit vs Turnstile verify-then-reset loops).
+- Local-machine browser choice for the local-turnstile-route playbook. In the Muse cloud VM this route is BLOCKED (2026-12-19 test): Chromium download policy-blocked + sandbox Chromium network-isolated; use camoufox there.
 - Any Playwright script that gets bot-walled: drop-in replacement, same API (`from patchright.sync_api import sync_playwright`).
 - Closed shadow root interaction (Turnstile widget) via normal locators.
 
