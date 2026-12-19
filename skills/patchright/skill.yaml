@@ -1,0 +1,5 @@
+name: "patchright"
+title: "Patchright stealth Playwright for anti-bot sites"
+description: "Stealth Playwright drop-in replacement (Chromium only) patching CDP leaks and closed shadow roots; default browser for local Turnstile route and bot-walled scraping scripts."
+category: "Work and knowledge"
+include_in_prompt: true

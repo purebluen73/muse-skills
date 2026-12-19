@@ -1,0 +1,5 @@
+name: "camoufox"
+title: "Camoufox anti-detect Firefox fallback"
+description: "Engine-level anti-detect Firefox (now Camoucat) with C++ fingerprint spoofing via Playwright API; strong fallback when Chromium stealth routes still get bot-walled."
+category: "Work and knowledge"
+include_in_prompt: true

@@ -1,0 +1,11 @@
+name: "local_turnstile_route"
+title: "Turnstile 本地正解 (Local Turnstile Route)"
+description: "Pass Cloudflare Turnstile and similar human-verification walls that deterministically reject cloud/hosted browsers, by switching to a local headful browser over your own residential exit with coordinate-click widget handling, patient slow-guard polling, and a patchright / stock Playwright / Camoufox fallback ladder. Use when a signup, login or form is stuck in a Turnstile verify-then-reset loop in a hosted browser."
+category: "Work and knowledge"
+triggers:
+  - "turnstile"
+  - "cloudflare"
+  - "人机验证"
+  - "captcha"
+  - "verify you are human"
+include_in_prompt: false
