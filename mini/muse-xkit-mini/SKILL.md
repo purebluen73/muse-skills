@@ -77,6 +77,10 @@ Search hardening built in: per-leg circuit breakers with escalating cooldown, ab
 - Do NOT enable the Grok or Weir channels — Grok would burn the user's Grok subscription, Weir needs paid credits. The free chain is the default and does not depend on them.
 - Tools that need an X account cookie (twscrape, twikit, RSSHub keyword routes) are never used — login-free is a hard rule of this skill.
 
+## Service recovery and reporting (settled 2026-12-19)
+
+Local services xkit depends on (Tor 127.0.0.1:9050, SearXNG 127.0.0.1:8888, RSSHub 127.0.0.1:1200 no-login routes only) self-heal via three triggers: xkit-run piggyback, 10-minute watchdog, and an hourly scheduled check. Iron rule from two failures on 2026-12-16: a scheduled/background check must recover services through plain start scripts (`ensure-rsshub.sh`, `start-searxng.sh`, `start-tor.sh`), never by running `xkit.py` — unattended execution gets blocked by an execution-risk safety check and never runs. After switching to script recovery: 43 checks, zero failures (54 checks total 2026-12-16–18, 94.4% success, both failures pre-switch). Reporting rule (user-confirmed 2026-12-18, permanent): failures only — healthy checks and successful repairs stay silent and are only logged to the stats log; report only when a repair fails, naming the service, the cause, and what was tried.
+
 ## Rules
 
 - Read-only, always. Never log in to any X account, never post, like, repost, or follow; never export cookies.
