@@ -1,7 +1,7 @@
 # ToS / ethics notes (xiaohongshu-ego)
 
 - Personal use of the creator account already signed in to Ego Lite. The human confirms the plan before `--yes`.
-- https://www.xiaohongshu.com/terms and the creator-platform rules apply to that account. This skill does not create accounts, bypass a challenge, or solve a captcha.
+- https://www.xiaohongshu.com/terms and the creator-platform rules apply to that account. This skill does not bypass a challenge or solve a captcha.
 - The script does not print cookie values and does not commit a session file.
 - Do not ask the user to paste cookies or a password. Login happens in Ego Lite.
 - One video note per invocation. No batch posting, no comment farming, no deletes.

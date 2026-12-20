@@ -1,5 +1,5 @@
 name: "paas-node-playbook"
 title: "Free/trial PaaS datacenter node playbook: selection, ledger, relay"
-description: "Platform selection grading and ToS clearance for free/trial PaaS, neutral-naming container deploy, VPS relay layer, live verification gate, and census/survival ledger maintenance. Datacenter exits only — gap-fill and backup, never residential substitutes or registration/payment exits."
+description: "Platform selection grading and ToS clearance for free/trial PaaS, neutral-naming container deploy, VPS relay layer, live verification gate, and census/survival ledger maintenance. Datacenter exits only — gap-fill and backup, never residential substitutes."
 category: "Work and knowledge"
 include_in_prompt: true

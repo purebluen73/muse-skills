@@ -126,8 +126,7 @@ hostname). Discipline, learned from observed abuse blocks:
   not a custom domain: in field testing, custom-domain node addresses
   timed out on a phone on a real network while `pages.dev` connected,
   and server-side tests passed in both cases.
-- If a deployment is blocked, stop. Do not burst-create replacement
-  projects to work around the block; leave the running version alone
+- If a deployment is blocked, stop; leave the running version alone
   and let the account owner decide.
 - One door per country by default; do not pad a subscription with
   unverified duplicates. Changing country means a new planned

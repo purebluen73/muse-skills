@@ -59,7 +59,7 @@ One gateway container per country (OpenVPN plus a loopback SOCKS, kill switch, m
 - Never touch an existing panel, service, container, config, database, port or firewall rule. New lines use only new names, ports and directories, proven free in the scan.
 - Never modify, restart, or rely on a panel's own ingress or binary.
 - Secrets — keys, UUIDs, SOCKS credentials, full links, QR images, subscription addresses — live only on the VPS in restricted files and go only to the user in session. If you ever find a real value in a skill file, stop and remove it before sharing further.
-- Only free components. Do not open a paid service or register an account for the user.
+- Only free components.
 - Small-memory VPS: add swap only as a new file, scan one candidate at a time, and cap gateway memory as upstream documents. Never run parallel full rescans on a small box.
 - Cloud DNS trap, from upstream field notes: containers must not inherit a cloud metadata resolver that dies once the tunnel takes the default route. Follow the upstream resolver guidance when you build the containers.
 - If the build fails, report the failure class — no nodes, all auth failures, TUN problem, list source unreachable — instead of retrying blindly.

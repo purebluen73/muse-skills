@@ -1,6 +1,6 @@
 ---
 name: paas-node-playbook
-description: "Free/trial PaaS datacenter node playbook: platform selection grading, ToS clearance, neutral-naming container deploy, VPS relay layer, live verification gate, and census/survival ledger maintenance. Use when filling a country gap with a free PaaS node, evaluating a free platform, or maintaining a node ledger. Datacenter exits only — never a substitute for residential lines, never for registration/payment exits."
+description: "Free/trial PaaS datacenter node playbook: platform selection grading, ToS clearance, neutral-naming container deploy, VPS relay layer, live verification gate, and census/survival ledger maintenance. Use when filling a country gap with a free PaaS node, evaluating a free platform, or maintaining a node ledger. Datacenter exits only — never a substitute for residential lines."
 ---
 
 # PaaS node playbook
@@ -14,8 +14,7 @@ and lifecycle.
 ## Positioning
 
 PaaS nodes are datacenter exits: gap-filling and backup only. Label them
-datacenter in subscriptions, never merge them into residential groups, and
-never use them for registration/payment/account-raising exits. Whatever
+datacenter in subscriptions, never merge them into residential groups. Whatever
 anti-leak rule set the user runs governs every subscription these nodes
 enter. Delivery is an auto-updating subscription; node death means removal
 from the subscription the same day.
@@ -30,8 +29,7 @@ numbers); compute physically in the labelled country (register by real
 exit country).
 
 ToS clearance before registering: search ToS/AUP/Fair Use for proxy, VPN,
-tunnel, relay, resell. Explicit ban on proxy/tunnel = dead, do not
-register. Ban only on public proxy/resale/abuse = usable single-user, low
+tunnel, relay, resell. Explicit ban on proxy/tunnel = dead. Ban only on public proxy/resale/abuse = usable single-user, low
 traffic, no shared entry. Terms unreachable = mark terms-uncleared, small
 trial only, never into the formal roster. Trial terms: check expiry
 disposition; auto-convert to paid with no stop-loss = reject regardless of
@@ -48,8 +46,7 @@ auto-billing.
 Finding platforms: search local-language "cloud/container + free/trial",
 local legacy VPS/IDC trials, startup/student/OSS programs, community
 giveaway roundups, ASN reverse-lookup of local independent datacenters.
-Before opening a new country, check the census ledger and exclusion list —
-never re-attack a dead platform as a new face. Census reference: the
+Before opening a new country, check the census ledger and exclusion list. Census reference: the
 source repo's ledger-platforms.md lists 1456 platforms across 188
 countries (names and countries only; a map, not a guarantee).
 

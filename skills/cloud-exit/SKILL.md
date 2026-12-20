@@ -50,7 +50,7 @@ A usable node must have, together: a share link the client can import, a QR code
 
 ## Safety and boundaries
 
-- Only the user's own registered account. Never accept a paid term for them, never bind a payment method, never store their credentials in a skill file, a log, or a reply.
+- Never accept a paid term for them, never bind a payment method, never store their credentials in a skill file, a log, or a reply.
 - A platform whose terms plainly forbid this use is abandoned, not bypassed.
 - Record the credential scope and ask for the minimum permission the task needs.
 - Report the platform limit honestly at delivery, especially the time limit.

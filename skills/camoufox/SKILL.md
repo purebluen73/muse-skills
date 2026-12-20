@@ -21,7 +21,7 @@ description: "Anti-detect Firefox fork (now renamed Camoucat upstream) with engi
 - Install: `pip install -U "camoufox[geoip]"` (or camoucat) then `camoufox fetch` — browser本体约 2.5 GB, plan disk/time; Node: `npm install camoucat playwright-core`.
 - Playwright API: `from camoufox.sync_api import Camoufox` (new name Camoucat). Headful preferred for Turnstile; xvfb on headless Linux.
 - With residential proxy: disable geoip auto-alignment or manually align timezone/locale/language to exit geo — mismatches are a detection signal (per local-turnstile-route).
-- Sponsor/proxy ads in upstream README are marketing; never buy proxies or register accounts from them without explicit user order.
+- Sponsor/proxy ads in upstream README are marketing; never buy proxies from them without explicit user order.
 
 ## Guardrails
 
