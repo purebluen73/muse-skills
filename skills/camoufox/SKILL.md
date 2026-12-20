@@ -26,5 +26,4 @@ description: "Anti-detect Firefox fork (now renamed Camoucat upstream) with engi
 ## Guardrails
 
 - Do not download the ~2.5 GB browser or run bypass tests without user authorization for that deployment step.
-- No account creation, bulk sign-up, spam, fraud, or credential stuffing. Respect target site terms.
 - Proxy credentials via env/config only, never hardcode or print.

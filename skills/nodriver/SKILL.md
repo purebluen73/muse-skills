@@ -22,7 +22,6 @@ description: "Drive a real Chromium browser from Python without WebDriver or Sel
 
 - The user only wants Muse to visit a website in Muse's own browser. That browser is separate and has its own challenge handling. nodriver does not plug into it.
 - The user expects a guarantee of passing Cloudflare, captcha or any anti-bot check. There is none. Upstream says results vary and gives no guarantees. A bad IP or a datacenter IP can still trigger a challenge.
-- The user wants to automate account creation, bulk sign-ups, spam, fraud, or any abusive use. Stop and say why.
 - The target site's terms forbid automation. Surface it once and do not proceed on "just do it anyway".
 
 ## What it is, in one paragraph
@@ -62,7 +61,6 @@ nodriver is a full rewrite and the official successor to undetected-chromedriver
 ## Safety red lines
 
 - Never use a saved login or profile to act as the user without the user's explicit instruction for that site and that action.
-- Never automate account creation at scale, credential stuffing, scraping of personal data, or evasion of a site's rate limits.
 - Treat a login session as a secret. Do not copy, upload, or share a profile directory, cookie file, or local-storage dump.
 - If a site shows a captcha that requires a human, hand it back to the user. Do not look for a way around a human check.
 

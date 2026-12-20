@@ -55,7 +55,6 @@ There is no server and no subscription. The official VPN Gate list at https://ww
 
 - Candidates come only from the official VPN Gate API. Do not use third-party node lists or score files.
 - Never ask for, type, or store the user's passwords or account credentials. This path needs no account and no registration anywhere.
-- Do not register accounts, open paid services, or multi-register anything to get around a free-tier limit (including URnetwork's one hosted-proxy slot).
 - Decoded `.ovpn` files go only to the user. Do not commit them to a repo or post them publicly.
 - If a platform's terms plainly forbid this use, or the user's stated use is abusive, surface it once and do not proceed on "just do it anyway".
 

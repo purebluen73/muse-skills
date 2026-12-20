@@ -186,10 +186,6 @@ keywords alone proves nothing either. Verify all of:
   part of the deal and must be stated to the user.
 - Dialling discipline: metadata first, dial only the screened few,
   sequentially and slowly. No pool-wide port scans.
-- Only the operator's own Cloudflare account; do not register
-  accounts for the user, do not multi-register to dodge abuse blocks
-  or free-tier limits, and do not touch unrelated services on the
-  screening VPS.
 - A country with zero consumer-clear candidates is a real answer.
   Report it, offer to wait and re-harvest or pick another country,
   and never relabel another country's exit as the requested one.

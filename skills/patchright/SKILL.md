@@ -27,6 +27,5 @@ description: "Stealth Playwright drop-in replacement (Chromium only) that patche
 ## Guardrails
 
 - Do not download the browser or run bypass tests without user authorization for that deployment step.
-- No account creation, bulk sign-up, spam, fraud, or credential stuffing. Respect target site terms; surface conflicts once.
 - Proxy credentials via env/config only, never hardcode or print.
 - If patchright fails on a site, escalate per local-turnstile-route ladder (stock Playwright + blink flag, then Camoufox) instead of retry loops.
