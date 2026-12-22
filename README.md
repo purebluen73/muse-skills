@@ -96,6 +96,20 @@ The same skills adapted for a Mac mini running Paseo agents (or any local agent 
 | `mini/camoufox-mini` | camoufox (ego first on the mini; batch-script fallback) |
 | `mini/patchright-mini` | patchright (ego first on the mini; batch-script fallback) |
 | `mini/xiaohongshu-ego-mini` | xiaohongshu-ego — publish Xiaohongshu notes (video or image-text) through ego lite (whole skill folder, scripts included; upstream terryso/ego-skills, MIT) |
+| `mini/verify-skill-builder-mini` | verify-skill-builder (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/architect-mini` | architect (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/show-me-your-work-mini` | show-me-your-work (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/blast-radius-mini` | blast-radius (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/benchmark-checklist-mini` | benchmark-checklist (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/how-mini` | how (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/why-mini` | why (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/teach-mini` | teach (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/recall-mini` | recall (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/principles-mini` | principles (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/no-comments-mini` | no-comments (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/correct-mini` | correct (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/formal-verification-mini` | formal-verification (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/statechart-mini` | statechart (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
 
 Note: the X mini versions assume the ego browser is logged in to your X account. Make sure your own account is logged in before using that route.
 
