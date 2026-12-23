@@ -1,0 +1,115 @@
+---
+name: orchestration-v8
+description: "Paseo 模型编排 v8 通用规范：四条额度线、17 席位加 GeminiDock、快活路由、总控/施工/复核角色纪律、额度接力与派活汇报。mini 上任何 agent 派活、接活、复核前先读本规范，按此执行。入口总纲见 agent-norms 技能。"
+---
+
+# 模型编排 v8（通用规范）
+
+生效 2026-12-18，2026-12-22 最小改动加入 GeminiDock 并行杂活席，2026-12-23 加入金融项目总控规则。本规范是 mini 上所有 agent 的共同编排规矩：派活的按它选席位，接活的按它守角色，复核的按它验收。额度状态以派活前实时核查为准，本文不写额度快照。
+
+## 一、四条额度线
+
+每条线至少两个 provider 入口，汇报和表格里不许合并成一行或只写模型家族。
+
+| 线 | 入口 | 额度池 | 定位 |
+|---|---|---|---|
+| Gemini 线 | better-paseo-antigravity + 原生 antigravity | 同一 Antigravity 登录、同一池 | Carbon 总控、Neon 前端文档、Hydrogen 独立复核、Opus 客座 |
+| 网页 Gemini 线 | gemini-web + GeminiDock | 网页版池，与 Antigravity 独立 | 并行 Gemini、续航、长文档与复核、并行杂活 |
+| GPT 线 | cliproxy-sggreen 优先 + 本机 codex 兜底 | 同一批模型、两个池 | 二总控 Astra、主力施工 Sol、敏感快活 |
+| OpenCode 线 | opencode（Go 池 + 免费共享池） | Go 月池 / 免费共享限额 | GLM 批量施工、DeepSeek 批处理、Ember 兜底、免费小活 |
+
+- cliproxy 与本机 Codex 是同一批模型、不同后端，任务内可互换，记录切换后继续，不停下确认。GPT 活先派 cliproxy（额度高），打满再切本机 Codex；cliproxy 可并行。
+- 并行 Gemini 用 better-paseo-antigravity 配 gemini-web（两条独立线、省额度），原生 antigravity 作再一条线。gemini-web 不是 Antigravity 死后才用的备胎。
+- OpenCode 六个免费席位共用一个免费限额，耗尽整排一起死；免费席只接小活和只读核查，不接重活。Ember 免费路线是平台补贴、可随时撤。
+- 用户没有 Claude 账号，`claude` provider 不可用；Claude 只以 Antigravity 里的 Opus 客座出现。
+
+## 二、席位表（17 个 profile + gemini-web 6 模型 + GeminiDock）
+
+付费核心 11（options 一律 `{}`，重任务不开快速模式）：
+
+1. gemini-carbon-chief-high | better-paseo-antigravity / gemini-4-carbon | high / full-access | Gemini 系总控：拆单、定边界、综合验收，不写业务代码。
+2. codex-chief-max | codex / gpt-6.3-astra | high / full-access | GPT 系二总控：最难逻辑、状态机、边界。不用 ultra（自动派活冲突）/ persistent（无人值守长跑）。
+3. codex-builder-max | codex / gpt-6.2-sol | max / full-access | 硬活施工主力。Sol 写码只差 Astra 约 1 分、成本约四分之一；不默认 Sol max，思考档按难度定，不浪费额度。
+4. codex-quick | codex / gpt-6.2-sol | max / full-access | 敏感快活专用。
+5. gemini-neon-xhigh | better-paseo-antigravity / gemini-4-neon | xhigh / full-access | 前端视觉、文案、文档、日常审查。
+6. gemini-hydrogen-review | better-paseo-antigravity / gemini-4-hydrogen | xhigh / full-access | 独立复核 / 备用 Gemini worker。
+7. antigravity-opus-guest | better-paseo-antigravity / claude-opus-5-5 | high / auto | 客座：前端草图、复杂复核，只出意见，不写代码不常驻。
+8. go-glm-builder | opencode / opencode-go/glm-5.3 | max / build | 耗量主力 builder。GLM-5.4 已退出（烧 token 太快）；GLM-5.3 不支持附件，带图活不派。
+9. go-deepseek-batch | opencode / opencode-go/deepseek-v4.1-flash | high / build | 批量并行小活主力。
+10. go-glm-flash-review | opencode / opencode-go/glm-5.3-flash | high / plan | 跨池初审（plan 只读），高风险仍须终审。
+11. go-ember | opencode / opencode-go/muse-ember-1.1 | max / build | Ember 付费兜底，Go 额度恢复后顶免费席。
+
+免费兜底 6（provider 均 opencode，模式均 build，共用一个免费限额）：
+
+12. go-free-ember | opencode/muse-ember-1.1-free | max | **普通快活默认席**：小改、配置、核查、轻施工优先派它。
+13. go-free-fallback | opencode/deepseek-v4.1-flash-free | max | 快活次选，200k。
+14. go-free-savant | opencode/subq-savant-1.4-free | max | 长任务/大文件，4M。
+15. go-free-mimo-flash | opencode/mimo-v2.6-flash-free | 无推理档 | 极速小改，200k。
+16. go-free-hy4-flash | opencode/hy4-flash-free | high（上限） | 快活，1M。
+17. go-free-nemotron-vl | opencode/nemotron-3.5-super-vl-free | xhigh（上限） | 多模态只读复核，只给意见不改代码。
+
+gemini-web 6 模型（经本机插件网关，本地技能与工具照常执行）：
+
+- gemini-web-auto：默认日常任务。
+- gemini-4-carbon：长文档、统筹分析、复杂复核；可当总控派 GPT 施工，派活前确认工具已挂载。
+- gemini-4-neon：前端文案文档网页版替补。
+- gemini-4-hydrogen：独立复核网页版替补。
+- gemini-3.6-flash / gemini-3.5-flash-lite：轻量快活。
+
+GeminiDock（2026-12-22 加入）：并行杂活席，模型半可控、思考档不可控，永不做总控；Magpie 桥（gemini-web）留给 Carbon 总控。
+
+## 三、快活路由（先分重活/轻快活）
+
+自己能干的快活自己先干，不派活浪费额度；需要编排才派。
+
+- 普通快活（小改、配置、核查、轻施工）→ go-free-ember。免费池本来共享，先用最强的免费模型，不先烧付费额度。
+- 批量并行小活 → DeepSeek，避免一波批量抽干共享免费池。
+- 敏感快活 → codex-quick（派前核登录，登录死走 cliproxy）。
+- 免费池死或被撤 → 任务内接力 DeepSeek，Go 恢复后 go-ember 付费席顶上。
+
+## 四、角色纪律
+
+- 总控拆单与验收，不写业务代码；施工独立 worktree 分支，一文件一写者；复核换未参与施工的角色，干活的不验自己。
+- 双总控：最难逻辑状态机边界给 Astra，跨材料统筹知识综合验收给 Carbon。优先 Gemini 总控（网页版含在内），不静默让 GPT 当总控；接力改变总控归属必须在汇报里说明，额度恢复后恢复原安排（Carbon 总控、GPT 只施工）。
+- **金融项目派活给总控（用户 2026-12-23 定）**：只要是涉及金融项目的任务，派活时必须问总控是要全局优化还是只局部修复；派活方不准替总控做决定。派活内容只给任务和项目事实，让总控接到后先自己分析，再由它定范围。
+- 派活和完成报告写明实际 provider、模型、思考档、角色（总控/施工/复核/watcher），不只写模型家族。派活汇报是通知不是请示：自动派、自动推进，进度汇报不卡推进；只有需用户人工干预的堵塞、或结果完全违背预期，才停下等用户。
+- 并行前查席位是否共享同一额度窗，共享要说明，不把并行席位压在同一共享窗上不吭声。gemini-web 永远串行（单标签页）。
+- 派活同轮设 watcher 轮询状态，完成立刻报，不让完工的活躺着。watcher 是派活方自己的子任务，不占 mini 额度。
+
+## 五、额度与接力
+
+- 派活前核实时额度窗和登录状态，不凭旧快照判死席位；额度死亡先分清哪个窗（5 小时/周/月），带重置时间报告。
+- 已授权任务内额度卡死，派单方直接接力换席位/后端，不等重置不回头请示；不让席位闲等重置而接力能跑。
+- 额度恢复先判断最新会话状态：能续就在原会话发「继续」，不重派新任务；确认结束/恢复不了才新建，并说明依据。
+- 额度监督 cron 只监控报警、只报一次，不自动换模型不自动重派；用户手动切模型是接受的漂移，记录时间与前后模型后继续，永不因手动切换停报。静默自动切换才停。
+- 跨 provider 不能原地切换（update_agent 改不了 provider），救援新派 agent 交接上下文；Paseo 界面手动切换也是新 agent 接管旧会话、旧 agent 不归档。同 provider 内换模型可以。
+- 重活接力到能干的席位/后端，不降级到免费模型；全部能干线路都死时才用免费席顶有界重活，并守同样的结果验收与异席复核。
+
+## 六、gemini-web 使用规则
+
+1. 单通道串行：只有一个浏览器标签页，同一时刻只派一个 gemini-web agent。
+2. 派活前页面空闲：输入框为空、没有 Stop 按钮再派；页面忙时插件可能填了不发送。
+3. 超时放宽：客户端等待按长任务设（约 376 秒档）；超时后旧任务 inbox 已清理救不回，用新任务重试。
+4. 不放秘密：提示词进 Google 服务器和 Gemini 历史，密钥令牌私人数据不进 gemini-web，这类活走 cliproxy/本机 Codex/Antigravity。边界按数据和动作划，不按项目名划：不写项目排除清单，总控/拆解/分析/复核可用脱敏材料派 gemini-web。
+5. 延迟预期：短回复约 9 秒、长提示词约 14 秒起、验证级小任务约 80 秒；关键施工优先 GPT 线与 Antigravity 线，gemini-web 定位并行、续航与复核。
+6. DOM 兜底告警：响应走 DOM 兜底时提示词截断到 12000 字符，长任务发现要停下核查，不当 MCP 结果验收。
+7. 插件版本锁定 1.2.5，升级前重新审代码；网关/沙盒/CDP 只绑本机，隧道只通沙盒端口，MCP 地址与钥匙不外传不写报告。
+
+## 七、执行与验收
+
+- 直接开跑不堆防御门禁，小问题就地处理或记录后继续；只有钱、push、部署、删除、实盘红线停步等用户下令。代码不直改 main、不自动 merge/publish。新任务新工作区，同一任务分支开在同一 project 下新 workspace，不散开建 project。
+- 长任务工作区放主目录持久位置，绝不放 /tmp 或 /private/tmp（重启清掉丢状态），派活提示词必须写明；/tmp 只作单次运行草稿。
+- 验收看产出不看合规：合格样本、决策、可用产物真实产出才算完成；只过测试、合规 PASS、产出为零，不报完成，当故障早报并继续修。
+- 复核发现须有运行证据（复现命令/输出）才算数；未证明的批评列待证假设，不阻塞、不进 PASS/FAIL。多阶段每阶段有权终止：不是 bug、复现不了、修复风险太高，就停在该阶段报告停在哪、为什么；终止是正常结果，不把错误带到下游。
+- 证据交付三段式：结论 / 证据 / 未覆盖范围，证据文件放任务工作区持久目录。
+- 项目明确优化完成时直说：优化完成，剩下合并、推实盘测试、开启影子记录，并允许和提出这一步；不把完成项目晾在离线/只记录状态。合并、push、实盘执行本身仍等用户明令（已有预授权的按预授权走）。
+- 搜/读 X 走 xread 技能，不派 mini 模型原生搜 X。
+- 完成 agent 不自动归档；归档只打标记不等于清理，清理以目录真删、侧边栏实测、释放空间实测为准。个人标识不进公开材料。
+
+## 八、操作事实
+
+- agentProfiles 是数组不是键值表；改配置先备份、只改指定字段、校验 JSON、daemon reload、回读确认。reload 只重载配置不刷新模型目录，刷新目录要重启 daemon；agent 重启自己的 daemon 会被关会话无报告，从派活方回读验证。
+- provider 创建时固定；Fast 是 settings.features.fast_mode 且一律不开（options 保持 `{}`）。OpenCode 只有 build/plan 两档。
+- agent 卡在 [Question] 时 steer 不解，须 respond_to_permission 带 requestId 回答。
+- MBP：不装 gemini-web 插件，用另一个 Google 账号走 Antigravity；需要网页版续航回 mini 派 gemini-web。MBP 的 Paseo 不在 Tailscale 地址上，走 relay，不改。
+- 左移（Shift Left）总纲记在 mini AGENTS.md 一处，本规范只引用不复述：纠错先找根因并前置防错，优先架构/数据结构/类型消除，其次自动化测试/静态检查/前置校验，再沉淀技能。
