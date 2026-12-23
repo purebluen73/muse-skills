@@ -7,41 +7,47 @@ description: "mini 全部 agent 的通用规范入口：pstack 方法论 14 技�
 
 mini 上任何 agent 的共同规矩由两套文档组成，装在 `~/.agents/skills/`，所有 agent 可读、必须照做：
 
-1. **pstack 方法论**（14 个技能）：怎么干活、怎么证明、怎么复核。
-2. **模型编排 v8**（`orchestration-v8` 技能）：谁干什么、额度怎么走、角色怎么守。
+1. **模型编排 v8**（`orchestration-v8` 技能）：谁干什么、闭环怎么转、额度怎么走。接活派活先读它。
+2. **pstack 方法论**（14 个技能）：怎么干活、怎么证明、怎么复核。按下面阶段和角色取用。
 
-接活先判断任务类型，读对应技能再动手；派活先读 orchestration-v8 选席位；复核和收尾按下面共同规矩验收。
+红线和规范都在这两套文档里，各角色自己读、自己守。派活提示词只给任务和事实加「先读规范」，不转述规范、不预答问题——施工会遇到什么没人能预先确定，决定留给遇到问题的人和他的上级。
 
-## pstack 14 技能地图
+## 闭环一句话
+
+用户下需求 → personal agent（例如 Muse）分类，快活自己干、重活派总控（只给任务和事实，金融项目问全局还是局部）→ 总控读规范、用 pstack 定范围拆单，自己派 builder/reviewer 并答他们的选择题 → 施工、异席复核 → 总控验收 → personal agent 报结果。personal agent 只做派、盯、传、报，不定范围、不选方案、不答题、不预答。只有钱、push、部署、删除、实盘回到用户。细节见 orchestration-v8 第零节。
+
+## pstack 按阶段和角色取用
 
 改编自 poteto 的 pstack（MIT，各目录含 LICENSE）。左移（Shift Left）是总纲，记在 mini AGENTS.md 一处，技能只引用不复述。
 
+### 接任务、定范围（总控）
+
 | 技能 | 什么时候用 |
 |---|---|
-| principles | 24 条工程原则打包，情境对上哪条查哪条（如 prove-it-works、fix-root-causes、encode-lessons-in-structure） |
+| principles | 24 条工程原则打包，情境对上哪条查哪条（如 prove-it-works、fix-root-causes） |
 | how | 先搞清子系统怎么工作再改它 |
 | why | 决策溯源：这个决定当初为什么这么定 |
-| teach | 把事情讲懂并说清取舍 |
+| architect | 多席位并行设计草图评审，定模块边界和状态归属 |
 | recall | 跨会话恢复上下文 |
-| architect | 多席位并行设计草图评审 |
+| teach | 把事情讲懂并说清取舍 |
+
+### 施工（builder）
+
+| 技能 | 什么时候用 |
+|---|---|
+| correct | 反复出现的错误做成结构拦截：架构、类型、lint、测试，文档最后 |
+| no-comments | 注释四类审计，删叙述和过期注释 |
+| verify-skill-builder | 给项目生成验证 CLI 加 Feature Map，驱动真实应用取证 |
+
+### 复核（异席 reviewer）
+
+| 技能 | 什么时候用 |
+|---|---|
 | blast-radius | 改动波及面分析加运行证明 |
 | benchmark-checklist | 性能数字验真七问 |
-| verify-skill-builder | 给项目生成验证 CLI 加 Feature Map |
-| show-me-your-work | 决策轨迹 TSV 日志 |
-| no-comments | 注释四类审计 |
-| correct | 反复出现的错误做成结构拦截 |
+| show-me-your-work | 决策轨迹 TSV 日志，结论/证据/未覆盖范围三段式 |
 | formal-verification | TLA+/TLC 形式化验证状态机 |
 | statechart | 状态图加最短反例 |
-
-## 模型编排 v8
-
-席位、路由、角色、额度、接力全部在 `orchestration-v8` 技能，一句话版：
-
-- 四条额度线（Antigravity / 网页 Gemini / GPT cliproxy 优先 / OpenCode），每线至少两个 provider 入口，汇报不合并、不只写家族名。
-- 先分重活/轻快活：自己能干的快活自己先干；普通快活免费 Ember 优先，批量 DeepSeek，敏感 codex-quick，免费池死接力 DeepSeek。
-- 总控拆单验收不写业务代码，施工隔离 worktree，一文件一写者，异席复核，干活的不验自己。
-- 金融项目派活给总控必须问它全局优化还是只局部修复，派活方不替总控做决定，只给任务和项目事实，让它先自己分析。
-- 派活自动推进并汇报（provider/模型/思考档/角色），汇报不卡推进；额度死先判断原会话能否发「继续」续跑，不轻易重派。
 
 ## 共同规矩（所有 agent）
 
