@@ -67,6 +67,12 @@ python3 scripts/xkit.py watch <关键词...> [--count 20]          # 关键词�
 - 中文专项（v2.4）：① SearXNG 中文变体——中文查询并行加发引号短语（单段纯中文词）与二元分词空格版（CJK 段≥4 字切二元组），实测独有增量 +3–9 条/查询（baidu/sogou 等中文引擎在多数出口不可用，变体查询是免 Key 的增量来源）。② DDG kl=cn-zh 区域变体与主查询并行，独有 +5–7。③ FxEmbed v1 互动回填（channel 行 `fxstats=N`）：合并后对无互动数据的帖子并行抓 api.fxtwitter.com v1 状态（Tor 优先、7 秒预算、≤30 条），回填点赞/转发/回复/浏览+日期+全文；失败留空不删帖，`XKIT_FXSTATS=0` 关。④ 中文热度排序：中文结果按「72 小时内优先、层内点赞降序」稳定排序。配对实测（同刻交错）：中文带互动数据比例 13%→83%、前五帖中位点赞多条 0→三四位数、合并条数持平、耗时 +6%。
 - Keenable 腿（2026-12-24 并入）：api.keenable.ai/v1/search 带 site:x.com 查询，custom.keenable 连接器 surrogate 认证（免费 $400/月、$4/1000 次、2027-01-24 重置），status+article 双收、约 1 秒出结果；定位是通用网页搜索与一手源交叉验证腿，与 Exa 语义索引、Nitter 真 X 搜索分工，网页正文抓取走连接器 helper 的 fetch 命令。失败/限额该腿自动跳过并在 channel 行标注，熔断同其他腿。`XKIT_KEENABLE=0` 关。
 
+### Keenable 注册与自取 Key（2026-12-24 实测）
+
+- 注册网址：https://keenable.ai ，点 Sign up 用邮箱注册，邮箱验证码验证，全程零消费、不绑卡、不选付费套餐。免费额度 $400/月（约 10 万次搜索，$4/1000 次），控制台显示重置日期。
+- 取 Key：登录后进控制台 https://app.keenable.ai/console/api-keys 创建 API Key，完整 Key 只显示一次，创建后立即复制保存，关掉弹窗就再也看不到完整 Key（只能新建）。
+- Muse 上 Key 存保险库连接器 custom.keenable（api.keenable.ai，X-API-Key 头），不落文件；xkit Keenable 腿经连接器 surrogate 认证，真实 Key 不进进程。mini/普通环境把 Key 放环境变量 XKIT_KEENABLE_API_KEY。
+
 ## 使用说明：服务拉起与自愈报告（2026-12-19 定版）
 
 xkit 本体是单文件脚本、无常驻进程；需要拉起的是它依赖的本地服务：Tor（127.0.0.1:9050）、SearXNG（127.0.0.1:8888）、RSSHub（127.0.0.1:1200，仅免登录路由，Twitter 路由禁用）。三层触发自愈：
