@@ -5,7 +5,7 @@ description: "Paseo 模型编排 v8 通用规范：四条额度线、17 席位�
 
 # 模型编排 v8（通用规范）
 
-生效 2026-12-18；2026-12-22 加入 GeminiDock 并行杂活席；2026-12-23 加入金融项目总控规则；2026-12-24 重写为闭环版：pstack 规范置首位，personal agent 角色摆清，总控自己派施工与复核并答选择题。本规范装在 mini `~/.agents/skills/orchestration-v8/`，所有 agent 可读。红线和规范都在文档里，各角色自己读、自己守，不靠派活提示词转述。额度状态以派活前实时核查为准，本文不写额度快照。
+生效 2026-12-18；2026-12-22 加入 GeminiDock 并行杂活席；2026-12-23 加入金融项目总控规则；2026-12-24 重写为闭环版：pstack 规范置首位，personal agent 角色摆清，总控自己派施工与复核并答选择题；2026-12-24 晚更新 gemini-web 桥与 GeminiDock 模型切换现状（见第二节模型现状与第六节第 8–10 条）。本规范装在 mini `~/.agents/skills/orchestration-v8/`，所有 agent 可读。红线和规范都在文档里，各角色自己读、自己守，不靠派活提示词转述。额度状态以派活前实时核查为准，本文不写额度快照。
 
 ## 零、闭环（先读这一节）
 
@@ -91,15 +91,16 @@ pstack 对 personal agent 不是施工工具，是防越级的约束，管派、
 16. go-free-hy4-flash | opencode/hy4-flash-free | high（上限） | 快活，1M。
 17. go-free-nemotron-vl | opencode/nemotron-3.5-super-vl-free | xhigh（上限） | 多模态只读复核，只给意见不改代码。
 
-gemini-web 6 模型（经本机插件网关，本地技能与工具照常执行）：
+gemini-web 6 模型（经本机插件网关，本地技能与工具照常执行）。模型现状（2026-12-24 实测修复后，派活按此为准，不按旧表想当然）：
 
-- gemini-web-auto：默认日常任务。
-- gemini-4-carbon：长文档、统筹分析、复杂复核；可当总控派 GPT 施工，派活前确认工具已挂载。
-- gemini-4-neon：前端文案文档网页版替补。
-- gemini-4-hydrogen：独立复核网页版替补。
-- gemini-3.6-flash / gemini-3.5-flash-lite：轻量快活。
+- 网页端选择器只有三档：Helium（日常）、Neon（深入分析）、Carbon（代码与复杂工作）。Paseo 侧模型名映射：gemini-4-hydrogen / flash 类 → Helium，gemini-4-neon → Neon，gemini-4-carbon → Carbon，gemini-web-auto → 不切换、用页面当前档。
+- Carbon 当前账号被升级付费墙锁定（99.99 美元/月弹窗），切不了；指派 Carbon 会明确报错（model_unavailable）且不发提示词。Carbon 可用前，网页版长文档/复核用 Neon，日常用 Helium；不要把 gemini-4-carbon 当可用总控席派活。
+- gemini-web-auto：默认日常任务，不切换模型。
+- gemini-4-neon：前端文案文档、长文档、复核的网页版主力档。
+- gemini-4-hydrogen：日常与独立复核网页版替补（实际跑 Helium）。
+- gemini-3.6-flash / gemini-3.5-flash-lite：轻量快活（实际落 Helium 档）。
 
-GeminiDock（2026-12-22 加入）：并行杂活席，模型半可控、思考档不可控，永不做总控；Magpie 桥（gemini-web）留给 Carbon 总控。
+GeminiDock（2026-12-22 加入）：并行杂活席，思考档不可控，永不做总控。模型现状（2026-12-24 实测）：Helium 与 Neon 可真切换并回读确认；Carbon 同样被账号付费墙锁定，切不了。Magpie 桥（gemini-web）与 GeminiDock 两条路派活都走 task 模式，不走 chat；chat 是用户手动聊天用的。
 
 ## 三、快活路由（先分重活/轻快活）
 
@@ -138,6 +139,9 @@ GeminiDock（2026-12-22 加入）：并行杂活席，模型半可控、思考�
 5. 延迟预期：短回复约 9 秒、长提示词约 14 秒起、验证级小任务约 80 秒；关键施工优先 GPT 线与 Antigravity 线，gemini-web 定位并行、续航与复核。
 6. DOM 兜底告警：响应走 DOM 兜底时提示词截断到 12000 字符，长任务发现要停下核查，不当 MCP 结果验收。
 7. 插件版本锁定 1.2.5，升级前重新审代码；网关/沙盒/CDP 只绑本机，隧道只通沙盒端口，MCP 地址与钥匙不外传不写报告。
+8. 模型切换已修复（2026-12-24）：旧版只认一个旧标记、找不到静默跳过、切完不核对，指派模型等于没指派。修复思路：找按钮多标记轮流认（旧标记与新版无障碍标签）、菜单只点可见选项、切完回读按钮显示与指派一致才发提示词、对不上报错不发、付费墙锁定的档（Carbon）点前判定并明确报错。GeminiDock 同理：原有一条派发路径不执行切换直接发，现改为先切换、回读确认、失败停下不发、结果带实际模型。两条路都已实测 Helium/Neon 真切换；验收证据在 mini 本机环境优化项目 gemini-mcp-bridge-model-picker-20261224/（report.md 与 evidence/）。
+9. 指派模型必须核对生效：派 gemini-web/GeminiDock 活时，验收看页面/app 回读的实际模型，不看派活时写的模型名；报错 model_unavailable 是账号锁定，不是重试能解决的，换 Neon/Helium 或换线。
+10. 两条路都走 task 模式，不走 chat；对话记录里模型显示 auto/自动是旧记录或未切换状态，不作为实际模型证据。
 
 ## 七、执行与验收
 
