@@ -8,7 +8,7 @@ Four capabilities, each with a fixed primary channel + fallback chain:
   comments  FxEmbed /2/conversation (cursor paging, full reply list)
   scrape    FxEmbed /2/profile/<h>/statuses?with_replies=1 (cursor paging)
             -> optional RSSHub /twitter/user/<h> -> fail loud
-  search    Seven legs in parallel, merged by priority, deduped:
+  search    Eight legs in parallel, merged by priority, deduped:
             Nitter public instances (free, no login; candidate pool
             self-refreshes from status.d420.de + the nitter wiki,
             two-stage admission: prefilter, then a real local search
@@ -20,6 +20,8 @@ Four capabilities, each with a fixed primary channel + fallback chain:
             include_domains=x.com) || You.com keyless MCP search
             (free, no key) || Exa hosted MCP semantic index via
             Nitter-mirror status pages (free, anonymous rate limit)
+            || Keenable search API site:x.com (custom.keenable
+            connector surrogate; free $400/month balance)
             -> FxEmbed /2/search
             -> optional Grok CLI x_search -> optional Weir x-search
             -> [fallback: web search with site:x.com]
@@ -80,12 +82,18 @@ Environment variables (all optional):
                       On Muse, if unset, the custom.exa connector's
                       dynamic-credential surrogate is used instead, so
                       the real key never enters this process.
+  XKIT_KEENABLE       0 disables the Keenable search leg
+  XKIT_KEENABLE_API_KEY Keenable API key (mini / plain environments).
+                      On Muse, if unset, the custom.keenable
+                      connector's dynamic-credential surrogate is
+                      used instead, so the real key never enters
+                      this process
   XKIT_TAVILY         0 disables the Tavily keyless search leg
   XKIT_TAVILY_API_KEY Tavily API key (optional; keyless mode is the
                       default and needs no key)
   XKIT_YOU            0 disables the You.com keyless search leg
   XKIT_PRIVATE        1 restricts search to SearXNG/DDG/Startpage(Tor)
-                      +Exa (skips Nitter/Tavily/You/FxEmbed/stats)
+                      +Exa+Keenable (skips Nitter/Tavily/You/FxEmbed/stats)
   XKIT_SEARCH_BUDGET  merged-search budget seconds (default 50)
   XKIT_PREFLIGHT      0 disables Tor/SearXNG revival before search/status
   XKIT_CACHE          0 disables the 5-minute search cache + stale fallback
@@ -161,7 +169,7 @@ _CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
 # ledger, SSRF/input/helper-command guards. XKIT_HARDENING=0 disables
 # breaker+cache; XKIT_PREFLIGHT=0 / XKIT_CACHE=0 / XKIT_TOR_GATE=0 /
 # XKIT_LEDGER=0 disable individual pieces; XKIT_PRIVATE=1 restricts
-# search to SearXNG/DDG/Startpage(Tor)+Exa.
+# search to SearXNG/DDG/Startpage(Tor)+Exa+Keenable.
 
 def _private_mode():
     return os.environ.get("XKIT_PRIVATE", "0") == "1"
@@ -454,6 +462,11 @@ def _run_breaker_leg(name, impl, query, count, bypass=False, **kw):
 def search_exa(query, count, _bypass_breaker=False, _num_results=None):
     return _run_breaker_leg("exa", _search_exa_impl, query, count,
                             bypass=_bypass_breaker, _num_results=_num_results)
+
+
+def search_keenable(query, count, _bypass_breaker=False):
+    return _run_breaker_leg("keenable", _search_keenable_impl, query, count,
+                            bypass=_bypass_breaker)
 
 
 def search_ddg(query, count, _bypass_breaker=False):
@@ -2183,6 +2196,104 @@ def _search_exa_impl(query, count, _num_results=None):
     return posts, ("ok" if posts else "empty")
 
 
+
+# ---------------- Keenable leg (2026-12-24) ----------------
+# Keenable search API (https://api.keenable.ai/v1/search) with a
+# site:x.com query. Auth: custom.keenable connector dynamic-credential
+# surrogate in the X-API-Key header (free $400/month balance, about
+# 100k requests; each search costs $0.004). The surrogate is only
+# substituted on Muse's approved egress, so no Tor hop. General web
+# index leg like Tavily/You: status+article pages, not realtime.
+# XKIT_KEENABLE=0 disables. Fetch/usage stay in the connector helper
+# ~/workspace/custom-connectors/custom.keenable/bin/keenable.py.
+
+_KEENABLE_URL = "https://api.keenable.ai/v1/search"
+_KEENABLE_CREDENTIAL = None
+
+
+def _keenable_credential():
+    """Return the Keenable credential, or "" when unavailable.
+
+    XKIT_KEENABLE_API_KEY (mini / plain environments) wins; on Muse
+    the custom.keenable connector surrogate is used instead.
+    """
+    global _KEENABLE_CREDENTIAL
+    if _KEENABLE_CREDENTIAL is not None:
+        return _KEENABLE_CREDENTIAL
+    _KEENABLE_CREDENTIAL = os.environ.get("XKIT_KEENABLE_API_KEY", "").strip()
+    if _KEENABLE_CREDENTIAL:
+        return _KEENABLE_CREDENTIAL
+    try:
+        sys.path.insert(0, "/opt/muse/skills/custom-connector-setup/bin")
+        from dynamic_credentials import dynamic_credential_entry
+        entry = dynamic_credential_entry("custom.keenable")
+        surrogate = str(entry.get("surrogate", "")).strip()
+        if surrogate.startswith("hsurr:"):
+            _KEENABLE_CREDENTIAL = surrogate
+    except Exception:
+        pass
+    return _KEENABLE_CREDENTIAL
+
+
+def _search_keenable_impl(query, count):
+    """Keenable index leg. Returns (posts, status).
+
+    status: ok / empty / 401 / 402 / 403 / 429 / fail / off.
+    Never raises; a failed leg returns no posts and the caller names
+    it in the channel line.
+    """
+    if os.environ.get("XKIT_KEENABLE", "1") == "0":
+        return [], "off"
+    surrogate = _keenable_credential()
+    if not surrogate:
+        print("[xkit] keenable: no custom.keenable surrogate, leg skipped",
+              file=sys.stderr)
+        return [], "off"
+    payload = {"query": "site:x.com " + query,
+               "max_results": min(max(count * 2, 10), 20)}
+    headers = ["Content-Type: application/json",
+               f"X-API-Key: {surrogate}"]
+    cmd = [_curl_bin(), "-s", "-m", "30", "--proto", "=https",
+           "--max-filesize", str(MAX_BODY), "-X", "POST", _KEENABLE_URL,
+           "-K", "-", "-A", "xkit-keenable/1.0",
+           "-w", "\n%{http_code}", "-d", json.dumps(payload)]
+    try:
+        proc = subprocess.run(cmd, input=_curl_header_config(headers),
+                              capture_output=True, timeout=40)
+    except Exception as e:
+        print(f"[xkit] keenable: fetch failed {str(e)[:100]}, leg skipped",
+              file=sys.stderr)
+        return [], "fail"
+    body, _, code_s = proc.stdout.rpartition(b"\n")
+    code = int(code_s) if code_s.strip().isdigit() else 0
+    if code in (401, 402, 403, 429):
+        print(f"[xkit] keenable: http={code}, leg skipped", file=sys.stderr)
+        return [], str(code)
+    if code != 200:
+        print(f"[xkit] keenable: http={code}, leg skipped", file=sys.stderr)
+        return [], "fail"
+    try:
+        d = json.loads(body.decode("utf-8", "replace"))
+    except Exception:
+        print("[xkit] keenable: unparseable result, leg skipped",
+              file=sys.stderr)
+        return [], "fail"
+    posts = []
+    for r in d.get("results") or []:
+        if not isinstance(r, dict):
+            continue
+        post = _index_url_post(
+            r.get("url", ""), r.get("title", ""),
+            r.get("snippet") or r.get("content") or r.get("description", ""),
+            r.get("published_date") or r.get("published_at")
+            or r.get("date", ""), "keenable")
+        if post:
+            posts.append(post)
+        if len(posts) >= count:
+            break
+    return posts, ("ok" if posts else "empty")
+
+
 # ---------------- DuckDuckGo html leg (2026-12-11) ----------------
 # Direct html.duckduckgo.com site:x.com search through Tor. Measured
 # 2026-12-11: HTTP 200 with result__a anchors in 1.5-1.9s; the bot
@@ -3014,8 +3125,8 @@ def cmd_search(args):
                                          "ms": int((time.time() - t0) * 1000),
                                          "count": len(entry["posts"])}])
         return
-    # Seven legs in parallel, merged by priority bucket (see header).
-    # Private mode runs only SearXNG/DDG/Startpage(Tor)+Exa: Nitter,
+    # Eight legs in parallel, merged by priority bucket (see header).
+    # Private mode runs only SearXNG/DDG/Startpage(Tor)+Exa+Keenable: Nitter,
     # Tavily, You, FxEmbed fallback and stats enrichment are skipped.
     import threading
     boxes, dones = {}, {}
@@ -3068,6 +3179,7 @@ def cmd_search(args):
     runners.append(_leg("ddg", _simple(search_ddg)))
     runners.append(_leg("startpage", _simple(search_startpage)))
     runners.append(_leg("exa", _simple(search_exa)))
+    runners.append(_leg("keenable", _simple(search_keenable)))
     for r in runners:
         threading.Thread(target=r, daemon=True).start()
 
@@ -3079,7 +3191,8 @@ def cmd_search(args):
         return len(seen)
 
     enough = min(args.count * 3 + 10, max(args.count * 2, 10))
-    index_names = ("searxng", "ddg", "startpage", "tavily", "you", "exa")
+    index_names = ("searxng", "ddg", "startpage", "tavily", "you", "exa",
+                   "keenable")
     index_ready_at = None
     early = False
     while time.time() - t0 < budget:
@@ -3102,6 +3215,7 @@ def cmd_search(args):
     nt, sx = boxes.get("nitter", {}), boxes.get("searxng", {})
     dd, sp = boxes.get("ddg", {}), boxes.get("startpage", {})
     tv, yu, ex = boxes.get("tavily", {}), boxes.get("you", {}), boxes.get("exa", {})
+    ke = boxes.get("keenable", {})
     buckets, leg_notes = [], []
     if private:
         leg_notes.append("private=1")
@@ -3137,7 +3251,7 @@ def cmd_search(args):
         lang = _SEARXNG_LANG[detect_lang(args.query)]
         leg_notes.append(f"searxng(lang={lang})={len(sx['posts'])}")
     for name, box in (("ddg", dd), ("startpage", sp), ("tavily", tv),
-                      ("you", yu), ("exa", ex)):
+                      ("you", yu), ("exa", ex), ("keenable", ke)):
         if box.get("posts"):
             buckets.append(box["posts"])
             leg_notes.append(f"{name}={len(box['posts'])}")
@@ -3161,7 +3275,7 @@ def cmd_search(args):
     def _ledger(kind):
         legs = []
         for name in ("nitter", "searxng", "ddg", "startpage", "tavily",
-                     "you", "exa"):
+                     "you", "exa", "keenable"):
             box = boxes.get(name, {})
             st = ("ok" if box.get("posts") else
                   "timeout" if not dones[name].is_set() else
@@ -3660,7 +3774,7 @@ def _write_channel_status():
 def cmd_status(args):
     private = _private_mode()
     print("xkit channel health:" + (" (private mode: only SearXNG/DDG/"
-                                    "Startpage(Tor)+Exa probed)" if private else ""))
+                                    "Startpage(Tor)+Exa+Keenable probed)" if private else ""))
     if _PREFLIGHT_NOTES:
         print(f"preflight: {' '.join(_PREFLIGHT_NOTES)}")
 
@@ -3717,6 +3831,15 @@ def cmd_status(args):
             return True, f"{len(posts)} x.com results (real web_search_exa)"
         return False, f"real web_search_exa status={st}"
     probe("exa-search", exa_probe)
+
+    def keenable_probe():
+        # Real Keenable search (small count, $0.004 of free balance).
+        if os.environ.get("XKIT_KEENABLE", "1") == "0":
+            return False, "disabled (XKIT_KEENABLE=0)"
+        posts, st = search_keenable("bitcoin", 3, _bypass_breaker=True)
+        return bool(posts), (f"{len(posts)} x.com results (Keenable API)"
+                             if posts else f"leg status={st}")
+    probe("keenable-search", keenable_probe)
 
     def ddg_probe():
         if os.environ.get("XKIT_DDG", "1") == "0":

@@ -16,7 +16,7 @@ git clone https://github.com/Jonnyhlkw/muse-xkit.git ~/workspace/custom-skills/m
 python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py status   # 先看通道健康矩阵
 ```
 
-可选通道环境变量：`XKIT_SEARXNG_URL`（本地 SearXNG，需 JSON 输出；不设则自动探测 127.0.0.1:8888，`XKIT_SEARXNG_START_CMD` 指向启动脚本可自启、`XKIT_SEARXNG_AUTOSTART=0` 关闭）、`XKIT_EXA`（Exa 语义索引腿默认开，`=0` 关闭；`XKIT_EXA_API_KEY` 填免费 Key 抬匿名限流；Muse 上不设时自动用 custom.exa-mcp OAuth surrogate（2026-12-13 已连通实测，见 ~/workspace/custom-connectors/custom.exa-mcp/CONNECTOR.md）、`XKIT_EXA_MCP_URL` 换端点）、`XKIT_DDG`（DuckDuckGo html 直连腿默认开、经 Tor，`=0` 关闭；`XKIT_DDG_TOR` 改 Tor SOCKS 地址，默认 127.0.0.1:9050）、`XKIT_STARTPAGE`（Startpage 直连腿默认开、经 Tor，`=0` 关闭；`XKIT_STARTPAGE_TOR` 改 Tor 地址）、`XKIT_TAVILY`（Tavily 免 Key 腿，`=0` 关闭；`XKIT_TAVILY_API_KEY` 可选）、`XKIT_YOU`（You.com 免 Key 腿，`=0` 关闭）、`XKIT_RSSHUB_URL`（RSSHub）、`XKIT_TOR_PROXY`（SOCKS5 重试）、`XKIT_NITTER_HOSTS`（自定义 Nitter 实例表，钉死后池子不自动刷新）、`XKIT_NITTER_REFRESH`（`=0` 关 Nitter 池自动刷新）、`XKIT_STATE`（trends/watch 状态文件，默认 ~/.xkit_state.json）、`XKIT_WEIR_CMD` / `XKIT_SYNDICATION_CMD`（自备付费/助手通道，须绝对路径非符号链接）。加固开关（2026-12-15 外部方案增量）：`XKIT_PRIVATE=1` 隐私模式（搜索只走 SearXNG/DDG/Startpage(Tor)+Exa，跳过 Nitter/Tavily/You/FxEmbed/stats，status 同步只探这四腿）、`XKIT_SEARCH_BUDGET` 搜索总预算秒（默认 50，约 25 秒已有足够结果提前返回，慢腿标注 timeout）、`XKIT_PREFLIGHT=0` 关 search/status 前 Tor/SearXNG 预检拉起、`XKIT_CACHE=0` 关 5 分钟搜索缓存+stale 降级、`XKIT_HARDENING=0` 关全腿熔断+缓存、`XKIT_TOR_GATE=0` 关 Tor 假活握手门、`XKIT_VXTWITTER_URL`/`XKIT_FX2_URL`/`XKIT_FX1_URL`/`XKIT_XPOST=0` 读帖源覆盖（故障演练）、`XKIT_DATA_DIR` 改熔断/缓存/账本目录（默认 ~/workspace/xkit-services/run）。不设就跳过，免费通道照常。
+可选通道环境变量：`XKIT_SEARXNG_URL`（本地 SearXNG，需 JSON 输出；不设则自动探测 127.0.0.1:8888，`XKIT_SEARXNG_START_CMD` 指向启动脚本可自启、`XKIT_SEARXNG_AUTOSTART=0` 关闭）、`XKIT_EXA`（Exa 语义索引腿默认开，`=0` 关闭；`XKIT_EXA_API_KEY` 填免费 Key 抬匿名限流；Muse 上不设时自动用 custom.exa-mcp OAuth surrogate（2026-12-13 已连通实测，见 ~/workspace/custom-connectors/custom.exa-mcp/CONNECTOR.md）、`XKIT_EXA_MCP_URL` 换端点）、`XKIT_DDG`（DuckDuckGo html 直连腿默认开、经 Tor，`=0` 关闭；`XKIT_DDG_TOR` 改 Tor SOCKS 地址，默认 127.0.0.1:9050）、`XKIT_STARTPAGE`（Startpage 直连腿默认开、经 Tor，`=0` 关闭；`XKIT_STARTPAGE_TOR` 改 Tor 地址）、`XKIT_KEENABLE`（Keenable 搜索腿默认开，`=0` 关闭；Muse 上用 custom.keenable 连接器 surrogate，Key 不进进程，免费 $400/月约 10 万次，见 ~/workspace/custom-connectors/custom.keenable/CONNECTOR.md）、`XKIT_TAVILY`（Tavily 免 Key 腿，`=0` 关闭；`XKIT_TAVILY_API_KEY` 可选）、`XKIT_YOU`（You.com 免 Key 腿，`=0` 关闭）、`XKIT_RSSHUB_URL`（RSSHub）、`XKIT_TOR_PROXY`（SOCKS5 重试）、`XKIT_NITTER_HOSTS`（自定义 Nitter 实例表，钉死后池子不自动刷新）、`XKIT_NITTER_REFRESH`（`=0` 关 Nitter 池自动刷新）、`XKIT_STATE`（trends/watch 状态文件，默认 ~/.xkit_state.json）、`XKIT_WEIR_CMD` / `XKIT_SYNDICATION_CMD`（自备付费/助手通道，须绝对路径非符号链接）。加固开关（2026-12-15 外部方案增量）：`XKIT_PRIVATE=1` 隐私模式（搜索只走 SearXNG/DDG/Startpage(Tor)+Exa+Keenable，跳过 Nitter/Tavily/You/FxEmbed/stats，status 同步只探这五腿）、`XKIT_SEARCH_BUDGET` 搜索总预算秒（默认 50，约 25 秒已有足够结果提前返回，慢腿标注 timeout）、`XKIT_PREFLIGHT=0` 关 search/status 前 Tor/SearXNG 预检拉起、`XKIT_CACHE=0` 关 5 分钟搜索缓存+stale 降级、`XKIT_HARDENING=0` 关全腿熔断+缓存、`XKIT_TOR_GATE=0` 关 Tor 假活握手门、`XKIT_VXTWITTER_URL`/`XKIT_FX2_URL`/`XKIT_FX1_URL`/`XKIT_XPOST=0` 读帖源覆盖（故障演练）、`XKIT_DATA_DIR` 改熔断/缓存/账本目录（默认 ~/workspace/xkit-services/run）。不设就跳过，免费通道照常。
 
 ## 八条命令与回退链
 
@@ -36,7 +36,7 @@ python3 scripts/xkit.py watch <关键词...> [--count 20]          # 关键词�
 | read 读帖 | FxEmbed v2 status → FxEmbed v1 → xpost CLI 后端 → VxTwitter（api.vxtwitter.com，全文/媒体/引用帖）→ Nitter 状态页抓取（池内实例）→ 可选 syndication 助手 → 活浏览器兜底（2026-12-15 强制 FxEmbed 双失效+xpost 关闭实测降级 VxTwitter 1.2 秒出帖，长帖 598 字全文+引用、媒体图均完整；Vx 偶有 Cloudflare 403，失败自动落 Nitter） |
 | comments 读评论 | FxEmbed /2/conversation（cursor 分页，可全量翻）→ 活浏览器兜底 |
 | scrape 扒时间线 | FxEmbed statuses?with_replies=1（分页，默认过滤回他人的回复）→ 可选 RSSHub /twitter/user → 报错说清 |
-| search 搜索 | 七腿并行合并（v2.4 中文专项：SearXNG 中文变体查询+DDG kl=cn-zh 变体+FxEmbed v1 互动回填+中文热度排序）：Nitter 公开实例（真 X 搜索，池子自刷新+健康探针+查询分解+分页）∥ 本地 SearXNG site:x.com（语言自动检测）∥ DuckDuckGo html 直连 site:x.com（经 Tor，status+article 双收）∥ Startpage 直连 site:x.com（经 Tor，Anubis PoW 本地解，独有索引）∥ Tavily 免 Key 搜索 API（keyless 头，中文召回最强）∥ You.com 免 Key MCP 搜索（/mcp/free，新鲜度最好）∥ Exa 托管 MCP 语义索引腿（经 Nitter 镜像 status 页召回；Muse 上已用免费账号 OAuth 认证，不再匿名限流）；按优先级桶 [Nitter 全词] > [SearXNG] > [DDG] > [Startpage] > [Tavily] > [You] > [Exa] > [Nitter 部分] 合并去重，上限 3*count+10 → FxEmbed /2/search → 可选 Grok x_search → 可选 Weir → 网页搜索 site:x.com 兜底 |
+| search 搜索 | 八腿并行合并（v2.4 中文专项：SearXNG 中文变体查询+DDG kl=cn-zh 变体+FxEmbed v1 互动回填+中文热度排序）：Nitter 公开实例（真 X 搜索，池子自刷新+健康探针+查询分解+分页）∥ 本地 SearXNG site:x.com（语言自动检测）∥ DuckDuckGo html 直连 site:x.com（经 Tor，status+article 双收）∥ Startpage 直连 site:x.com（经 Tor，Anubis PoW 本地解，独有索引）∥ Tavily 免 Key 搜索 API（keyless 头，中文召回最强）∥ You.com 免 Key MCP 搜索（/mcp/free，新鲜度最好）∥ Exa 托管 MCP 语义索引腿（经 Nitter 镜像 status 页召回；Muse 上已用免费账号 OAuth 认证，不再匿名限流）∥ Keenable 搜索 API 腿（site:x.com 通用网页索引，status+article 双收，custom.keenable surrogate 认证，免费 $400/月）；按优先级桶 [Nitter 全词] > [SearXNG] > [DDG] > [Startpage] > [Tavily] > [You] > [Exa] > [Keenable] > [Nitter 部分] 合并去重，上限 3*count+10 → FxEmbed /2/search → 可选 Grok x_search → 可选 Weir → 网页搜索 site:x.com 兜底 |
 | trends 趋势榜 | FxEmbed /2/trends 全球榜 → trends24.in 地区页（带发帖量）→ getdaytrends.com 备腿（失败/条数不足时落，量为 K 级约数）；每次运行快照入状态文件，输出 ▲/▼/NEW 与掉榜名单 |
 | hot 热榜 | newsnow 公开接口（微博/知乎/B站热搜/抖音/头条/百度） |
 | watch 涨速 | 复用免费搜索链测帖子量+互动量，与滚动基线（历史中位数）算倍数判 new/RISING/steady/falling；挂定时任务即持续跟踪 |
@@ -65,8 +65,7 @@ python3 scripts/xkit.py watch <关键词...> [--count 20]          # 关键词�
 - getdaytrends 趋势备腿（v2.2）：trends24 失败或条数不足时落 getdaytrends.com（全球 + 约 63 个国家页，region slug 与 trends24 通用），发帖量为 K 级约数、输出带 ~ 标注；与 trends24 同刻榜单一致（2026-12-11 实测日本/全球两榜）。
 - SearXNG site:x.com：引擎组 duckduckgo,mojeek,bing,yahoo 出 x.com 真帖（startpage 引擎已被其反爬打死、贡献 0，该索引由 Startpage 直连腿覆盖），索引口径非实时；查询语言自动检测（假名→ja、谚文→ko、汉字→zh、西语词表→es）是多地区开关，韩/西不带语言参数为 0。本地实例自动发现（探 127.0.0.1:8888/healthz），可自启。2026-12-11 五语实测中/英/日/韩/西全通（7–9 秒/条），旧串行链仅中文通。
 - 中文专项（v2.4）：① SearXNG 中文变体——中文查询并行加发引号短语（单段纯中文词）与二元分词空格版（CJK 段≥4 字切二元组），实测独有增量 +3–9 条/查询（baidu/sogou 等中文引擎在多数出口不可用，变体查询是免 Key 的增量来源）。② DDG kl=cn-zh 区域变体与主查询并行，独有 +5–7。③ FxEmbed v1 互动回填（channel 行 `fxstats=N`）：合并后对无互动数据的帖子并行抓 api.fxtwitter.com v1 状态（Tor 优先、7 秒预算、≤30 条），回填点赞/转发/回复/浏览+日期+全文；失败留空不删帖，`XKIT_FXSTATS=0` 关。④ 中文热度排序：中文结果按「72 小时内优先、层内点赞降序」稳定排序。配对实测（同刻交错）：中文带互动数据比例 13%→83%、前五帖中位点赞多条 0→三四位数、合并条数持平、耗时 +6%。
-- X guest-token 搜索已死（adaptive/GraphQL 搜索端点全 404），不作通道。
-- 需 X 账号 cookie 的工具（twscrape、twikit、RSSHub keyword 路由）与免登录规矩冲突，不用。
+- Keenable 腿（2026-12-24 并入）：api.keenable.ai/v1/search 带 site:x.com 查询，custom.keenable 连接器 surrogate 认证（免费 $400/月、$4/1000 次、2027-01-24 重置），status+article 双收、约 1 秒出结果；定位是通用网页搜索与一手源交叉验证腿，与 Exa 语义索引、Nitter 真 X 搜索分工，网页正文抓取走连接器 helper 的 fetch 命令。失败/限额该腿自动跳过并在 channel 行标注，熔断同其他腿。`XKIT_KEENABLE=0` 关。
 
 ## 使用说明：服务拉起与自愈报告（2026-12-19 定版）
 
@@ -79,6 +78,8 @@ xkit 本体是单文件脚本、无常驻进程；需要拉起的是它依赖的
 **铁律（2026-12-16 两次失败教训）**：定时/后台任务恢复服务时**绝不运行 `xkit.py`**——无人值守执行会被执行风险安全检查拦截、根本跑不起来（当时 RSSHub 恢复了、SearXNG/Tor 没恢复，靠手动脚本救回）。恢复一律走普通启动脚本；xkit 捎带自愈只作交互触发，不能是定时任务的唯一机制。切换到脚本恢复后 43 次检查零失败（2026-12-16 至 12-18 统计：54 次检查、18 次健康、34 次修复成功、2 次失败均在切换前，成功率 94.4%）。
 
 **报告口径：只报失败，成功静默（用户 2026-12-18 确认，永久）**。每小时检查健康或修复成功都不通知用户，只记统计日志（selfheal-stats.log）；只有修复失败才报告，写明哪个服务、失败原因、已尝试什么。不要每小时报平安，不要把修复成功当新闻。
+- X guest-token 搜索已死（adaptive/GraphQL 搜索端点全 404），不作通道。
+- 需 X 账号 cookie 的工具（twscrape、twikit、RSSHub keyword 路由）与免登录规矩冲突，不用。
 
 ## 边界
 

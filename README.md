@@ -6,7 +6,7 @@ A collection of Muse skills (and the connectors some of them need), so another M
 
 | Skill | What it does | Needs |
 |---|---|---|
-| `skills/muse-xkit` | Read X without a key or cookies: read posts, comments, timelines; search X keywords over seven merged legs; X trends; Chinese-platform hot lists; keyword velocity. Hardened build (2026-12-15): per-leg circuit breakers, Tor liveness gate + per-leg circuit isolation, search budget/cache, multi-source read fallback, smoke + offline tests | Nothing extra — CLI is inside the skill (`scripts/xkit.py`, Python stdlib only); optional local Tor/SearXNG strengthen the search legs (see tutorial below) |
+| `skills/muse-xkit` | Read X without a key or cookies: read posts, comments, timelines; search X keywords over eight merged legs (incl. Keenable, free $400/month); X trends; Chinese-platform hot lists; keyword velocity. Hardened build (2026-12-15): per-leg circuit breakers, Tor liveness gate + per-leg circuit isolation, search budget/cache, multi-source read fallback, smoke + offline tests | Nothing extra — CLI is inside the skill (`scripts/xkit.py`, Python stdlib only); optional local Tor/SearXNG strengthen the search legs (see tutorial below) |
 | `skills/x-post-reader` | Read X posts, threads, replies, timelines, followers/following, profiles, media, trending; search users | `connectors/custom.xpost` (CLI + MCP server) |
 | `skills/x_post_fetch` | Read an X post/thread in full (muse-tan) | `connectors/custom.x_thread` |
 | `skills/xread` | Merged entry point for all X reading/searching — routes to xkit / x_thread / xpost | Both connectors above |
