@@ -100,6 +100,9 @@ The same skills adapted for a Mac mini running Paseo agents (or any local agent 
 | `mini/verify-skill-builder-mini` | verify-skill-builder (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving; 2026-12-29 verified reference pattern & macOS `/private` mirror pitfall) |
 | `mini/agent-norms-mini` | agent-norms (universal mini norms entry: pstack 14 skills + orchestration v8 + 2026-12-29 Review contract, `session-state` milestone boundary, 4-layer driver routing) |
 | `mini/orchestration-v8-mini` | orchestration-v8 (4 quota lines, 17 seats + GeminiDock/gemini-web picker status, closed-loop roles, 2026-12-29 Review contract & `session-state` boundary) |
+| `mini/AGENTS.template.md` | Desensitized 24-line single-source root instructions template (`~/.local/bin/session-state`, copy to `~/.codex/AGENTS.md` and `~/.gemini/GEMINI.md`) |
+| `mini/session-state-mini` | Portable local-git-backed `SESSION-STATE.md` CLI (`Path.home()` defaults, dynamic `git` resolution, optional external `--cluster-rules` JSON, 12 unit tests) |
+| `mini/sync-mac-norms.sh` | Idempotent dual-Mac sync script (syncs 16 core norms+pstack skills or `--scope all-mini`, `AGENTS.md`/`GEMINI.md`, and `session-state-mini`; hard-skips `~/.paseo/config.json`, `~/.ssh/`, `BOOTSTRAP.md`, `SESSION-STATE.md`, `state/`) |
 | `mini/architect-mini` | architect (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
 | `mini/show-me-your-work-mini` | show-me-your-work (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
 | `mini/blast-radius-mini` | blast-radius (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
