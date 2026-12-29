@@ -59,6 +59,15 @@ The maintenance notes in the generated skill say how the map stays honest as the
 - **评审证据规矩:** a review finding counts toward the conclusion only when a run has proven it, with the repro command and output attached. Unproven critique is listed as a 待证假设 (hypothesis to be proven); it does not block and does not enter the PASS/FAIL judgment. Applied here: a feature counts as verified only from a drive that actually ran and left evidence; anything else is reported as unverified or as a 待证假设.
 - **阶段终止:** every stage of multi-stage work has the right to terminate, and termination is a normal result. Applied here: if the repo does not build or start, generation stops at that stage and reports precisely where and why; if a feature cannot be driven (missing precondition, login leg unavailable), that leg stops and is reported as skipped rather than carried downstream as if verified. Report where it stopped and on what basis; an error does not travel into the next stage.
 
+## Verified reference pattern & macOS path pitfall (2026-12-29)
+
+A two-round independent-review-passed reference pattern on the mini follows this minimal shape (zero edits to production `src/`, `config/`, or `systemd/` relative to the base commit):
+
+- Single offline Python CLI (`doctor`, multi-scenario `drive`, `baseline-capture`, `diff-baseline`, `cleanup`, with socket-layer outbound network blocking).
+- Project-local skill (`SKILL.md`, `features/README.md`, and 5 concise feature cards covering ranking/domain invariants, idempotency, degradation, schedule/delivery contracts, and shadow mode).
+- Boundary regression tests (`tests/test_verify_*.py`) run alongside the existing project test suite.
+- Verified macOS pitfall: production and temp path prefix guards must normalize lexical paths, `os.path.realpath`, **and** explicit `/private` mirrors (`/var` ↔ `/private/var`, `/tmp` ↔ `/private/tmp`) so direct `/private/var/...` inputs cannot bypass prefix checks.
+
 ## Mini rules (Paseo / local agent apps)
 
 - Sub-agent work goes through Paseo dispatch: state provider/model/thinking/role, set a watcher in the same turn, seat routing follows orchestration v8 (light audit on free Ember; architecture sketches on Gemini/GPT/Opus-guest seats). Coding in an isolated worktree on its own branch, never main, never auto-merge/push/deploy/delete; money/push/deploy/delete/live trading pause for the user's order.

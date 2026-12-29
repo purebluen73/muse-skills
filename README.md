@@ -21,6 +21,7 @@ A collection of Muse skills (and the connectors some of them need), so another M
 | `skills/local-turnstile-route` | Turnstile local route playbook: when the cloud browser is judged dead by Turnstile, switch to a local headed browser + your own residential exit, coordinate clicks, slow-guard waiting (25s + 90-120s polling), exit acceptance checks. Upstream firstmuse-ai/local-turnstile-route (MIT, LICENSE included, vendored) | Python + playwright; pair with camoufox below (the only route verified in the Muse cloud VM; patchright/nodriver are blocked there, see their rows) and your own residential SOCKS5 exit |
 | `skills/camoufox` | Anti-detect Firefox fork (renamed Camoucat upstream), C++ engine-level fingerprint spoofing, Playwright API. Verified 2026-12-19 in the Muse cloud VM: CreepJS 0% headless direct; with a residential SOCKS5 exit passed ping0.cc Turnstile at 10% risk score. Pitfalls: point TMPDIR at roomy storage (~2.5 GB download), `ignore_https_errors=True` behind a MITM env proxy, `geoip=False` with manual locale/timezone alignment to the exit | Upstream repo (daijro/camoufox, MPL-2.0, LICENSE included); ~2.5 GB browser download |
 | `skills/patchright` | Stealth Playwright fork fixing CDP Runtime/Console leaks, launch-arg leaks, closed shadow roots. Note: in the Muse cloud VM (2026-12-19) Chromium download is policy-blocked and the sandbox Chromium is network-isolated, so this route (and nodriver) cannot run there — **camoufox is the only verified route in that environment**; patchright is untested/blocked there and remains for local machines | Upstream repo (Kaliiiiiiiiii-Vinyzu/patchright, Apache-2.0, LICENSE included); Chromium download |
+| `skills/personal-agent-norms` | Dual-hat operating norms for Muse and other personal agents (2026-12-29): separates heavy-task dispatching (Hat A, Zero-Hijack, concise Review contract, `session-state` active index contract) from solo quick-task execution (Hat B, lightweight pstack, Repro-first, 5-item boundary checklist, fix-the-class-not-the-instance, honest self-check boundary, escalation stop-line), preserving cloud self-heal exemption | Nothing extra — norm document only |
 
 ## Tutorial: muse-xkit (final hardened build)
 
@@ -96,7 +97,9 @@ The same skills adapted for a Mac mini running Paseo agents (or any local agent 
 | `mini/camoufox-mini` | camoufox (ego first on the mini; batch-script fallback) |
 | `mini/patchright-mini` | patchright (ego first on the mini; batch-script fallback) |
 | `mini/xiaohongshu-ego-mini` | xiaohongshu-ego — publish Xiaohongshu notes (video or image-text) through ego lite (whole skill folder, scripts included; upstream terryso/ego-skills, MIT) |
-| `mini/verify-skill-builder-mini` | verify-skill-builder (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
+| `mini/verify-skill-builder-mini` | verify-skill-builder (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving; 2026-12-29 verified reference pattern & macOS `/private` mirror pitfall) |
+| `mini/agent-norms-mini` | agent-norms (universal mini norms entry: pstack 14 skills + orchestration v8 + 2026-12-29 Review contract, `session-state` milestone boundary, 4-layer driver routing) |
+| `mini/orchestration-v8-mini` | orchestration-v8 (4 quota lines, 17 seats + GeminiDock/gemini-web picker status, closed-loop roles, 2026-12-29 Review contract & `session-state` boundary) |
 | `mini/architect-mini` | architect (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
 | `mini/show-me-your-work-mini` | show-me-your-work (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
 | `mini/blast-radius-mini` | blast-radius (pstack-adapted, MIT; Paseo dispatch, ego/cua/project-CLI driving) |
