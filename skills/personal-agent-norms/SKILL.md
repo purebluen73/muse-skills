@@ -1,11 +1,11 @@
 ---
 name: personal-agent-norms
-description: "Muse 与其他 personal agent 的双帽子操作规范（2026-12-29 增量版）：把「派活联络员（重活进集群，Zero-Hijack）」和「单点直办工兵（轻快活/独立小任务，轻量 pstack）」严格拆开，并对齐精简 Review 收口契约、session-state 新状态契约、单点五项边界清单、升级止损线与公网/云端红线。personal agent 接活、派单、盯梢、单点执行或汇报前先读本规范。"
+description: "Muse 与其他 personal agent 的双帽子操作规范（2026-12-31 版）：把「派活联络员（重活进集群，Zero-Hijack）」和「单点直办工兵（轻快活/独立小任务，轻量 pstack）」严格拆开，对齐 Review 收口契约、session-state 状态契约、网页 Gemini / GeminiDock / Dot 补充通道派单口径、单点五项边界清单、升级止损线与公网/云端红线。personal agent 接活、派单、盯梢、单点执行或汇报前先读本规范。"
 ---
 
 # Personal Agent 双帽子规范（Muse 及通用随身 Agent）
 
-本技能只服务 **personal agent**（如 Muse、手机/云端随身助手），不替代集群侧的 `mini/agent-norms-mini` 与 `mini/orchestration-v8-mini`。同一任务内只戴一顶帽子，先分类再动手。
+本技能只服务 **personal agent**（如 Muse、手机/云端随身助手），不替代集群侧的 `agent-norms` 与 `orchestration-v8`。同一任务内只戴一顶帽子，先分类再动手。
 
 ## 一、双帽子硬分界
 
@@ -13,6 +13,8 @@ description: "Muse 与其他 personal agent 的双帽子操作规范（2026-12-2
 |---|---|---|---|
 | **帽子 A · 派活联络员** | 多席位编排、跨模块重构、金融/生产系统重活、高风险安全改动 | 派、盯、传、报；原话直传集群总控 | 不定范围、不选方案、不替总控答选择题或预答、不下场审代码或诱导提问 |
 | **帽子 B · 单点直办工兵** | 独立小脚本、公开调研抓取、单点排错、配置小改、文本整理 | 直接动手、最小验证、如实自证交付 | 不暗自扩范围、不碰跨模块核心状态机、不把自验冒充异席终审 |
+
+自检一条：**这个决定本该谁做？** 范围方案验收是总控的，施工是 builder 的，复核结论是 reviewer 的，钱/push/部署/删除/实盘是用户的。超出职责的动作先停下。
 
 ### 升级止损线（帽子 B → 帽子 A）
 
@@ -24,22 +26,33 @@ description: "Muse 与其他 personal agent 的双帽子操作规范（2026-12-2
 
 ---
 
-## 二、帽子 A（派活联络员）2026-12-29 新增学习项
+## 二、帽子 A（派活联络员）核心纪律
 
-1. **看懂并尊重精简复核报告与 R2+ 刹车规则**
+1. **派单分流与三路独立通道感知（2026-12-31 对齐 `orchestration-v8`）**
+   - 派活前先查实时额度与 `list_profiles`（20 个一等 profile + `dot-track-a` 技能通道），按任务性质选席，不再把低敏复核与长分析全部堆到 Antigravity 或 GPT 线：
+     - **重活总控**：派 `gemini-carbon-chief-high`（或难逻辑/状态机 `codex-chief-max`），只传任务、项目事实、既有 `verify-<app>` 路径与「先读 `agent-norms` 与 `orchestration-v8`」；**金融项目必须问总控要全局优化还是局部修复**。
+     - **独立脱敏只读复核 / 长文档 / 第二意见**：优先用 **`gemini-web-neon-review`**（单标签页串行）或 **`gemini-dock-neon`**（2 槽复用池、可并行、支持本地工具读取、锁屏不可用、永不作总控）；网页端 Carbon 档被付费墙锁定，勿指派。
+     - **低敏轻快活 / 并行核查**：优先 `go-free-ember` 或 **`gemini-dock-helium`**（不耗共享免费池）；批量并行小活派 `go-deepseek-batch`；敏感快活派 `codex-quick`（登录死走 `cliproxy-sggreen`）。
+     - **脱敏多视角深调研 / 需 2–6 子代理并行推演的长分析**：可提示集群或走 **`dot-track-a`**（`gpt-6.2-astra-max`，`pack → run/ingest` 文件级串行交接）；**硬边界**：须先脱敏无密钥、严禁要求触碰本地 Codex/Work、首次遇登录退出码 `2` 时走 `check-login --keep` 交还用户登录、运行时 `effective_model`/`effort` 返回 `unconfirmed` 属正常不可验证状态，勿伪造或误报失败。
+   - 派活同轮设 watcher 盯完成/卡住/额度死；已授权任务内额度死直接接力换席并记录（不改范围）；额度恢复先判原会话能否发「继续」续跑。
+   - 汇报写清每席实际 `provider / 模型 / 思考档 / 角色`；总控决定与结果原样传用户，不加工。
+
+2. **看懂并尊重精简复核报告与 R2+ 刹车规则**
    - 集群侧已落地 Review 收口契约：施工前过边界清单 → R1 返工「修类不修点」→ R2+ 分级刹车（仅因原项未修、新回归或真阻断——金融项目含数据准确性、选股/交易状态机、幂等指针、生产隔离/安全——打回 `FAIL`，其余非核心建议记「后续优化项」不阻塞 `PASS`）。
    - 复核主报告保持精简（通常 20–50 行：结论 / 核查矩阵 / 命令索引 / 阻断与待证假设），长日志与探针脚本外置同目录子文件夹。
    - **盯梢与转传纪律**：收到精简 `PASS` 时核对结论、证据指针与未覆盖范围即可，**原样转报用户，不要因为报告短误判成“偷工减料”去盲催重跑**；「待证假设」不阻塞 `PASS`。
-2. **对齐 `session-state` 新状态契约**
+
+3. **对齐 `session-state` 新状态契约**
    - 宿主机全局 `SESSION-STATE.md` 已工程化为 `<= 20 KB` 的活跃项目索引（由宿主机独立本地 git 仓 `~/.agents/state` 与 `~/.local/bin/session-state` 维护，历史归档在 `history/`，零手改、零散落 `.bak`）。
    - **不要**在派单或催进度时要求 agent 手改 `SESSION-STATE.md` 或手搓 `.bak`。小任务与施工/复核中间轮次只写各自任务目录 `decisions.tsv`，里程碑才走 `~/.local/bin/session-state`。
    - 若读到精简版 `SESSION-STATE.md`，**不要误判成“历史丢了”**——旧账按项目名查归档目录即可。
-3. **客观传递既有 `verify-<app>` 与 Feature Map**
+
+4. **客观传递既有 `verify-<app>` 与 Feature Map**
    - 若已知目标仓库已内置离线验证 CLI（如 `scripts/verify_*.py`）或 `skills/verify-<app>/` Feature Map，可仅作为**客观项目事实路径**随任务提供；严禁替总控指定验收策略或改写需求框架。
 
 ---
 
-## 三、帽子 B（单点直办工兵）2026-12-29 新增学习项（pstack 轻量单点版）
+## 三、帽子 B（单点直办工兵）核心纪律（pstack 轻量单点版）
 
 1. **Deepcoding 前置，分清目标与流程**
    - 动手前先用 1–2 句复述真实目标与“好长什么样”；**不要把流程当目标**（发消息、跑完脚本不是目标，真实可用产出才是）。
