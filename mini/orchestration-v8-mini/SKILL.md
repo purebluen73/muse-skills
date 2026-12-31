@@ -109,11 +109,11 @@ description: "Paseo 模型编排 v8 通用规范：任务路由决策表、四�
 ### 6.1 `gemini-web` 与 `gemini-dock`
 
 1. **脱敏边界与模式**：按数据与动作划，不按项目名划。密钥、令牌、私人凭据严禁进网页 Gemini；脱敏材料可做只读复核、分析、拆解与文档。两条网页路由派活一律走 **`task` 模式**，不走 `chat`（`chat` 留给用户手动聊天）。
-2. **并发与运行条件**：`gemini-web` 严格单标签页串行，派前确认输入框空且无 Stop 按钮；`gemini-dock` 通过本地 OpenAI Bridge（`extends: "codex"`）接入 Paseo，有 2 槽复用池、支持本地工具调用，可与 `gemini-web` 并行，但 **macOS 锁屏不可用**（退出码 11），且永不作总控。
-3. **发送前真切换核对**：发送提示词前必须先切换并回读确认模型与指派一致，**对不上报错停止且不发提示词**；验收看页面/App 回读的实际模型，不看请求名或历史记录里的 `auto`。Carbon 档报 `model_unavailable`（HTTP 422）属账号锁定，勿重试，改用 `Neon`/`Helium` 或换线。
-4. **超时恢复与兜底告警**：长任务放宽等待（`gemini-web` ~376s 档、`gemini-dock` 240s 档）；`gemini-web` 超时后旧任务 inbox 已清理救不回，**改用新任务重试**；响应触发 DOM 兜底（提示词截断 12000 字符）时停下核查，不当正常 MCP 结果验收。
-5. **安全基线**：网关/桥接/CDP 只绑本机回环，**隧道只通沙盒端口**，MCP 地址与钥匙不外传不写报告；`gemini-web` 插件锁定 1.2.5，**升级前须重新审代码**。
-6. **排障速记**：`gemini-dock` 侧边栏旧槽被挤出（退出码 13）时执行 `gemini-app-run prepare-pool` 即可恢复。
+2. **直连原则与实时对齐**：`gemini-web` 默认走 **Direct DOM（`dom` 模式，直接停留在 `https://gemini.google.com/app`）**，不再使用 `/devmode` 或强制 MCP 隧道；实际插件版本、当前模式（`dom`/`mcp`）、登录态与复用池状态**不在本文写死**，派活前或排障时运行 `~/.local/bin/check-external-bridges`（或 `--json`）实测对齐。
+3. **并发与运行条件**：`gemini-web` 严格单标签页串行，派前确认输入框空且无 Stop 按钮；`gemini-dock` 通过本地 OpenAI Bridge（`extends: "codex"`）接入 Paseo，有 2 槽复用池、支持本地工具调用，可与 `gemini-web` 并行，但 **macOS 锁屏不可用**（退出码 11），且永不作总控。
+4. **发送前真切换核对**：发送提示词前必须先切换并回读确认模型与指派一致，**对不上报错停止且不发提示词**；验收看页面/App 回读的实际模型，不看请求名或历史记录里的 `auto`。Carbon 档报 `model_unavailable`（HTTP 422）属账号锁定，勿重试，改用 `Neon`/`Helium` 或换线。
+5. **超时恢复与安全基线**：长任务放宽等待（`gemini-web` 600s 档、`gemini-dock` 240s 档）；`gemini-web` 超时后旧任务 inbox 已清理救不回，**改用新任务重试**。网关/桥接/CDP 只绑本机回环；若启用可选隧道只通沙盒端口，MCP 地址与钥匙不外传不写报告；插件升级前须审代码。
+6. **排障与换号速查**：`gemini-dock` 侧边栏旧槽被挤出（退出码 13）时执行 `gemini-app-run prepare-pool`；三通道换号与连接白话步骤见《三通道换号与连接手册》。
 
 ### 6.2 Dot 轨道甲（`dot-track-a`）
 
