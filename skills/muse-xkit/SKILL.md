@@ -72,18 +72,6 @@ python3 scripts/xkit.py watch <关键词...> [--count 20]          # 关键词�
 - 注册网址：https://keenable.ai ，点 Sign up 用邮箱注册，邮箱验证码验证，全程零消费、不绑卡、不选付费套餐。免费额度 $400/月（约 10 万次搜索，$4/1000 次），控制台显示重置日期。
 - 取 Key：登录后进控制台 https://app.keenable.ai/console/api-keys 创建 API Key，完整 Key 只显示一次，创建后立即复制保存，关掉弹窗就再也看不到完整 Key（只能新建）。
 - Muse 上 Key 存保险库连接器 custom.keenable（api.keenable.ai，X-API-Key 头），不落文件；xkit Keenable 腿经连接器 surrogate 认证，真实 Key 不进进程。mini/普通环境把 Key 放环境变量 XKIT_KEENABLE_API_KEY。
-
-## 使用说明：服务拉起与自愈报告（2026-12-19 定版）
-
-xkit 本体是单文件脚本、无常驻进程；需要拉起的是它依赖的本地服务：Tor（127.0.0.1:9050）、SearXNG（127.0.0.1:8888）、RSSHub（127.0.0.1:1200，仅免登录路由，Twitter 路由禁用）。三层触发自愈：
-
-1. **xkit 运行捎带**：交互运行时自检 systemd unit，缺失自动重装；RSSHub 的 `ensure-rsshub.sh` 存在则 detached 拉起（`XKIT_NO_SELFHEAL=1` 关闭）。
-2. **10 分钟 watchdog**：轻量探活 tor/searxng/nitter/fxembed，连续两次 DOWN 自动修复（重启 Tor 换网桥组 / 重启 SearXNG / 强制刷 Nitter 池），记 watchdog.log。
-3. **每小时定时检查**（运行时调度，机器更换后仍在）：探活三服务，死了用**普通启动脚本**拉起——`ensure-rsshub.sh`、`start-searxng.sh`、`start-tor.sh`。
-
-**铁律（2026-12-16 两次失败教训）**：定时/后台任务恢复服务时**绝不运行 `xkit.py`**——无人值守执行会被执行风险安全检查拦截、根本跑不起来（当时 RSSHub 恢复了、SearXNG/Tor 没恢复，靠手动脚本救回）。恢复一律走普通启动脚本；xkit 捎带自愈只作交互触发，不能是定时任务的唯一机制。切换到脚本恢复后 43 次检查零失败（2026-12-16 至 12-18 统计：54 次检查、18 次健康、34 次修复成功、2 次失败均在切换前，成功率 94.4%）。
-
-**报告口径：只报失败，成功静默（用户 2026-12-18 确认，永久）**。每小时检查健康或修复成功都不通知用户，只记统计日志（selfheal-stats.log）；只有修复失败才报告，写明哪个服务、失败原因、已尝试什么。不要每小时报平安，不要把修复成功当新闻。
 - X guest-token 搜索已死（adaptive/GraphQL 搜索端点全 404），不作通道。
 - 需 X 账号 cookie 的工具（twscrape、twikit、RSSHub keyword 路由）与免登录规矩冲突，不用。
 

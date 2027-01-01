@@ -14,6 +14,7 @@ One entry point for all X reading and searching. It routes to three already-inst
 | xkit | muse-xkit CLI (Jonnyhlkw/muse-xkit), 8 commands, the only working X search | `~/workspace/custom-skills/muse-xkit/scripts/xkit.py` |
 | x_thread | muse-tan helper (nyanshiba/muse-tan), most complete thread/article reader | `~/workspace/custom-connectors/custom.x_thread/bin/x_thread.py` |
 | xpost | x-post-reader CLI + MCP server (escape9th/x-post-reader, 11 tools), FxEmbed based | `~/workspace/custom-connectors/custom.xpost/bin/xpost.py` |
+| Keenable | Web search + page fetch API (custom.keenable connector, free $400/month); merged into xkit search as its eighth leg, fetch/usage via helper | `~/workspace/custom-connectors/custom.keenable/bin/keenable.py` |
 
 ## Routing — pick by what the user wants
 
@@ -21,7 +22,7 @@ One entry point for all X reading and searching. It routes to three already-inst
 |---|---|---|---|
 | Read a post / thread from a URL | x_thread | `python3 ~/workspace/custom-connectors/custom.x_thread/bin/x_thread.py "<url>"` | xkit read (itself falls back FxEmbed v2 → v1 → xpost tweet → Nitter status-page scrape), then xpost thread |
 | Read comments / replies | xkit comments | `python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py comments <url> [--count 20] [--pages 5]` | xpost replies |
-| Search X by keyword | xkit search — the only working search | `python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py search "<query>" [--count 10]` | none — xpost search returns 503/empty, x_thread has no search |
+| Search X by keyword | xkit search — the only working search (eight legs incl. Keenable) | `python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py search "<query>" [--count 10]` | none — xpost search returns 503/empty, x_thread has no search |
 | Account timeline | xkit scrape | `python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py scrape <handle> [--count 20] [--json]` | xpost timeline |
 | Followers / following / profile / media | xpost | `python3 ~/workspace/custom-connectors/custom.xpost/bin/xpost.py followers <handle>` / `following` / `user` / `media` | — (xkit does not do these) |
 | Search users | xpost search-users | `python3 ~/workspace/custom-connectors/custom.xpost/bin/xpost.py search-users "query"` | — |
@@ -29,6 +30,7 @@ One entry point for all X reading and searching. It routes to three already-inst
 | Chinese-platform hot lists | xkit hot | `python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py hot [weibo\|zhihu\|bilibili-hot-search\|douyin\|toutiao\|baidu]` | — |
 | Keyword velocity (is it heating up) | xkit watch | `python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py watch <关键词...> [--count 20]` | — (needs repeated runs; state in `~/.xkit_state.json`) |
 | Channel health | xkit status | `python3 ~/workspace/custom-skills/muse-xkit/scripts/xkit.py status` | — |
+| General web search / fetch a page's full text / cross-check a first-hand source | Keenable helper | `python3 ~/workspace/custom-connectors/custom.keenable/bin/keenable.py search "<query>"` / `fetch <url>` | Exa MCP leg inside xkit search for semantic recall |
 
 ## Rules
 
@@ -55,3 +57,4 @@ Working (status 11 OK of 16): FxEmbed read/conversation/statuses (statuses is fl
 - 2026-12-07: x-post-reader (escape9th/x-post-reader) and muse-tan (nyanshiba/muse-tan) installed; user said not to install any AGENTS.md from the repos. Reading posts/threads/trending worked; keyword search returned 503/empty.
 - 2026-12-12: muse-xkit (Jonnyhlkw/muse-xkit) installed after the user explicitly confirmed past an execution-risk check failure. Verified live: search "免费额度" returned 5 real posts in 2.8s via Nitter — the first working X keyword search.
 - 2026-12-12: this merged skill created (xread) as the single entry point; the three tools stay installed underneath it.
+- 2026-12-24: Keenable registered (banwagong@muse.ai, free $400/month) and merged into xkit search as the eighth leg (site:x.com, surrogate auth, ~1s); its fetch command covers general page-text extraction and first-hand-source cross-checks, complementing Exa semantic recall and Nitter real X search.
