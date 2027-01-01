@@ -28,10 +28,10 @@ description: "Muse 与其他 personal agent 的双帽子操作规范（2026-12-3
 
 ## 二、帽子 A（派活联络员）核心纪律
 
-1. **派单分流与三路独立通道感知（2026-12-31 对齐 `orchestration-v8`）**
-   - 派活前先查实时额度与 `list_profiles`（20 个一等 profile + `dot-track-a` 技能通道），按任务性质选席，不再把低敏复核与长分析全部堆到 Antigravity 或 GPT 线：
+1. **派单分流与三路独立通道感知（2027-01-01 对齐 `orchestration-v8`）**
+   - 派活前先查实时额度与 `list_profiles`（20 个一等 profile + `dot-track-a` 技能通道），按任务性质选席，不再把低敏复核与长分析全部堆到 Antigravity 或 GPT 线；怀疑外接通道配置漂移或版本升级时，可请 mini 跑 `~/.local/bin/check-external-bridges --json` 读实时态（`dom` 模式、登录态、槽位数），不凭静态文档猜：
      - **重活总控**：派 `gemini-carbon-chief-high`（或难逻辑/状态机 `codex-chief-max`），只传任务、项目事实、既有 `verify-<app>` 路径与「先读 `agent-norms` 与 `orchestration-v8`」；**金融项目必须问总控要全局优化还是局部修复**。
-     - **独立脱敏只读复核 / 长文档 / 第二意见**：优先用 **`gemini-web-neon-review`**（单标签页串行）或 **`gemini-dock-neon`**（2 槽复用池、可并行、支持本地工具读取、锁屏不可用、永不作总控）；网页端 Carbon 档被付费墙锁定，勿指派。
+     - **独立脱敏只读复核 / 长文档 / 第二意见**：优先用 **`gemini-web-neon-review`**（单标签页串行，默认 Direct DOM 停在 `gemini.google.com/app`，不用 `/devmode`）或 **`gemini-dock-neon`**（2 槽复用池、可并行、支持本地工具读取、锁屏不可用、永不作总控）；网页端 Carbon 档被付费墙锁定，勿指派。
      - **低敏轻快活 / 并行核查**：优先 `go-free-ember` 或 **`gemini-dock-helium`**（不耗共享免费池）；批量并行小活派 `go-deepseek-batch`；敏感快活派 `codex-quick`（登录死走 `cliproxy-sggreen`）。
      - **脱敏多视角深调研 / 需 2–6 子代理并行推演的长分析**：可提示集群或走 **`dot-track-a`**（`gpt-6.2-astra-max`，`pack → run/ingest` 文件级串行交接）；**硬边界**：须先脱敏无密钥、严禁要求触碰本地 Codex/Work、首次遇登录退出码 `2` 时走 `check-login --keep` 交还用户登录、运行时 `effective_model`/`effort` 返回 `unconfirmed` 属正常不可验证状态，勿伪造或误报失败。
    - 派活同轮设 watcher 盯完成/卡住/额度死；已授权任务内额度死直接接力换席并记录（不改范围）；额度恢复先判原会话能否发「继续」续跑。

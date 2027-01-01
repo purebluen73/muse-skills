@@ -13,6 +13,7 @@ TS="$(date '+%Y%m%d_%H%M%S')"
 CORE_SKILLS=(
   agent-norms
   orchestration-v8
+  personal-agent-norms
   architect
   benchmark-checklist
   blast-radius
