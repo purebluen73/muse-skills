@@ -132,4 +132,5 @@ description: "Paseo 模型编排 v8 通用规范：任务路由决策表、四�
 - **工具与卫生**：搜/读 X 走 `xread` 技能；完成 agent 不自动归档，清理以目录真删、侧边栏与空间实测为准；个人标识不进公开材料。
 - **配置变更**：`agentProfiles` 是数组（位于 `~/.paseo/config.json` 的 `daemon.agentProfiles`）；改配置先时间戳备份、只改指定字段、校验 JSON、`paseo daemon reload` 回读确认（刷新模型目录才需重启 daemon，且不由被调 agent 自启）。
 - **Provider 事实**：`provider` 创建时固定；`fast_mode` 一律不开（`options: {}`）；OpenCode 仅 `build`/`plan`；agent 卡 `[Question]` 用 `respond_to_permission` 带 `requestId`，`steer` 不解。
+- **AGY 模型防错**：调用 `agy`（含内置 `invoke_subagent`、`run_workflow` 与 `CreateConversation`）**严禁传入 `"pro"` 别名**，也不得在 `CreateConversation` 中省略 `model`（省略会落默认 `"flash"`，`"pro"` 在 `TieredModelConfig` 下可能被重定向至 `helium`）；`invoke_subagent`/`run_workflow` 保持 `inherit` 或写明确模型名，`CreateConversation` 与 Paseo 配置必须显式指定具体模型 ID（如 `gemini-4-neon`、`gemini-4-neon-xhigh`）。
 - **MBP 事实**：MBP 不装 `gemini-web` 插件，用另 Google 账号走 Antigravity，需网页续航回 mini 派；MBP 的 Paseo 走 relay，不改。
